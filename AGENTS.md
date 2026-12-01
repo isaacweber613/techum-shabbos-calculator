@@ -9,6 +9,7 @@ A techum Shabbos (תחום שבת) calculator: address -> Overture building foot
 - **Run locally:** `node serve.mjs` -> `http://localhost:4173` (`.claude/launch.json`: `tchum-calculator`).
 - **Tests:** `npm test` (includes `tests/geometry.test.js` canonical Gemara shapes and `tests/spec-golden.test.js` spec-linked golden tests). Add a golden test for any new halachic rule.
 - **Generated agent index:** Search (do not load wholesale) `docs/agent-index/`. Regenerates on `npm test` and build/deploy; check freshness with `npm run agent:index:check`.
+- **Handover guide:** Cold-start architecture, codebase map, ADRs, ops runbook, and roadmap live in [`docs/bus-guide/README.md`](docs/bus-guide/README.md).
 - **Secrets and quotas:** `GOOGLE_MAPS_BROWSER_KEY` (GCP project `tchum-shabbos-maps`, restricted to Maps JS + Static Maps and `tchumshabbos.com`/`www`/`localhost:4173`), `IP_HASH_SECRET`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. Daily Pacific-time caps: `GOOGLE_MAPS_DAILY_CAP = 30`, `GOOGLE_STATIC_MAPS_DAILY_CAP = 30` (`/api/map-export-slot?images=N`), falling back to the free map before Google refuses. Exports (`js/map-export.js`) are fixed 1228 px squares (2x2 Static Maps tiles at 2x / 2456 px, PDF JPEG 0.85). `worker/telegram.ts` sends non-blocking alerts once per limit kind per Pacific day (`google_limit_alerts`) and on feedback reports.
 
 ## Source of truth

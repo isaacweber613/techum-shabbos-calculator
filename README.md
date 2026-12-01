@@ -17,6 +17,7 @@ three-villages rule), squares it (ribua ha'ir: an existing rectangle keeps its d
 2000-amos techum with square corners — all shitos configurable, all uncertainty flagged.
 
 Halachic sources and every design decision: **[TECHUM-SPEC.md](TECHUM-SPEC.md)**.
+Maintainer handover guide (architecture, codebase map, ADRs, ops runbook, roadmap): **[docs/bus-guide/README.md](docs/bus-guide/README.md)**.
 
 ## Run
 
