@@ -78,72 +78,144 @@
     return { minX: r.minX - d, minY: r.minY - d, maxX: r.maxX + d, maxY: r.maxY + d };
   }
 
-  function pointSegDist(p, a, b) {
-    const abx = b.x - a.x, aby = b.y - a.y;
+  function pointSegDistSq(px, py, ax, ay, bx, by) {
+    const abx = bx - ax, aby = by - ay;
     const len2 = abx * abx + aby * aby;
-    let t = len2 === 0 ? 0 : ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2;
-    t = Math.max(0, Math.min(1, t));
-    return Math.hypot(p.x - (a.x + t * abx), p.y - (a.y + t * aby));
+    let t = len2 === 0 ? 0 : ((px - ax) * abx + (py - ay) * aby) / len2;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    const dx = px - (ax + t * abx), dy = py - (ay + t * aby);
+    return dx * dx + dy * dy;
+  }
+  function pointSegDist(p, a, b) {
+    return Math.sqrt(pointSegDistSq(p.x, p.y, a.x, a.y, b.x, b.y));
+  }
+  function segsIntersectXY(ax, ay, bx, by, cx, cy, dx, dy) {
+    const c1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    const c2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+    const o1 = c1 > 0 ? 1 : c1 < 0 ? -1 : 0;
+    const o2 = c2 > 0 ? 1 : c2 < 0 ? -1 : 0;
+    if (o1 === o2) return false;
+    const c3 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+    const c4 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+    const o3 = c3 > 0 ? 1 : c3 < 0 ? -1 : 0;
+    const o4 = c4 > 0 ? 1 : c4 < 0 ? -1 : 0;
+    return o3 !== o4; // collinear touching handled by distance ~ 0 anyway
   }
   function segsIntersect(a, b, c, d) {
-    const o = (p, q, r) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
-    const o1 = o(a, b, c), o2 = o(a, b, d), o3 = o(c, d, a), o4 = o(c, d, b);
-    if (o1 !== o2 && o3 !== o4) return true;
-    return false; // collinear touching handled by distance ~ 0 anyway
+    return segsIntersectXY(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y);
+  }
+  function segSegDistSq(ax, ay, bx, by, cx, cy, dx, dy) {
+    if (segsIntersectXY(ax, ay, bx, by, cx, cy, dx, dy)) return 0;
+    let best = pointSegDistSq(ax, ay, cx, cy, dx, dy);
+    let d2 = pointSegDistSq(bx, by, cx, cy, dx, dy); if (d2 < best) best = d2;
+    d2 = pointSegDistSq(cx, cy, ax, ay, bx, by); if (d2 < best) best = d2;
+    d2 = pointSegDistSq(dx, dy, ax, ay, bx, by); if (d2 < best) best = d2;
+    return best;
   }
   function segSegDist(a, b, c, d) {
-    if (segsIntersect(a, b, c, d)) return 0;
-    return Math.min(
-      pointSegDist(a, c, d), pointSegDist(b, c, d),
-      pointSegDist(c, a, b), pointSegDist(d, a, b)
-    );
+    return Math.sqrt(segSegDistSq(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y));
   }
-  function pointInRing(p, ring) {
+  function pointInRingXY(px, py, ring) {
     let inside = false;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const n = ring.length;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
       const a = ring[i], b = ring[j];
-      if ((a.y > p.y) !== (b.y > p.y) &&
-          p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) {
+      if ((a.y > py) !== (b.y > py) &&
+          px < ((b.x - a.x) * (py - a.y)) / (b.y - a.y) + a.x) {
         inside = !inside;
       }
     }
     return inside;
   }
+  function pointInRing(p, ring) {
+    return pointInRingXY(p.x, p.y, ring);
+  }
   function pointInOrOnRing(p, ring) {
-    return pointInRing(p, ring) || ringDistToPoint(p, ring) < 0.01;
+    return pointInRingXY(p.x, p.y, ring) || ringDistToPointSq(p.x, p.y, ring) < 1e-4;
+  }
+  function bboxesOverlap(a, b) {
+    return a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY;
+  }
+  function bboxGapSq(a, b) {
+    let dx = a.minX - b.maxX;
+    if (dx < 0) { const dx2 = b.minX - a.maxX; dx = dx2 > 0 ? dx2 : 0; }
+    let dy = a.minY - b.maxY;
+    if (dy < 0) { const dy2 = b.minY - a.maxY; dy = dy2 > 0 ? dy2 : 0; }
+    return dx * dx + dy * dy;
   }
   function ringsOverlap(r1, r2) {
     if (pointInOrOnRing(r1[0], r2) || pointInOrOnRing(r2[0], r1)) return true;
-    for (let i = 0; i < r1.length; i++) {
-      for (let j = 0; j < r2.length; j++) {
-        if (segsIntersect(r1[i], r1[(i + 1) % r1.length], r2[j], r2[(j + 1) % r2.length])) return true;
+    const n1 = r1.length, n2 = r2.length;
+    for (let i = 0; i < n1; i++) {
+      const a = r1[i], b = r1[i + 1 === n1 ? 0 : i + 1];
+      for (let j = 0; j < n2; j++) {
+        const c = r2[j], d = r2[j + 1 === n2 ? 0 : j + 1];
+        if (segsIntersectXY(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y)) return true;
       }
     }
     return false;
   }
-  // Minimum edge-to-edge distance between two polygon rings (0 if touching/overlapping).
-  function ringDist(r1, r2) {
-    if (pointInRing(r1[0], r2) || pointInRing(r2[0], r1)) return 0;
+  function ringDistSq(r1, r2, checkContainment, earlyExitSq) {
+    if (checkContainment && (pointInRingXY(r1[0].x, r1[0].y, r2) || pointInRingXY(r2[0].x, r2[0].y, r1))) return 0;
+    const n1 = r1.length, n2 = r2.length;
     let best = Infinity;
-    for (let i = 0; i < r1.length; i++) {
-      const a = r1[i], b = r1[(i + 1) % r1.length];
-      for (let j = 0; j < r2.length; j++) {
-        const c = r2[j], d = r2[(j + 1) % r2.length];
-        const dd = segSegDist(a, b, c, d);
-        if (dd < best) best = dd;
-        if (best === 0) return 0;
+    for (let i = 0; i < n1; i++) {
+      const a = r1[i], b = r1[i + 1 === n1 ? 0 : i + 1];
+      const ax = a.x, ay = a.y, bx = b.x, by = b.y;
+      const e1MinX = ax < bx ? ax : bx, e1MaxX = ax > bx ? ax : bx;
+      const e1MinY = ay < by ? ay : by, e1MaxY = ay > by ? ay : by;
+      for (let j = 0; j < n2; j++) {
+        const c = r2[j], d = r2[j + 1 === n2 ? 0 : j + 1];
+        const cx = c.x, cy = c.y, dx = d.x, dy = d.y;
+        const e2MinX = cx < dx ? cx : dx, e2MaxX = cx > dx ? cx : dx;
+        let gx = e1MinX - e2MaxX;
+        if (gx < 0) { const g2 = e2MinX - e1MaxX; gx = g2 > 0 ? g2 : 0; }
+        const gx2 = gx * gx;
+        if (gx2 >= best) continue;
+        const e2MinY = cy < dy ? cy : dy, e2MaxY = cy > dy ? cy : dy;
+        let gy = e1MinY - e2MaxY;
+        if (gy < 0) { const g2 = e2MinY - e1MaxY; gy = g2 > 0 ? g2 : 0; }
+        if (gx2 + gy * gy >= best) continue;
+        const dd = segSegDistSq(ax, ay, bx, by, cx, cy, dx, dy);
+        if (dd < best) {
+          best = dd;
+          if (best <= earlyExitSq) return best;
+        }
       }
     }
     return best;
   }
-  function ringDistToPoint(p, ring) {
-    if (pointInRing(p, ring)) return 0;
+  // Minimum edge-to-edge distance between two polygon rings (0 if touching/overlapping).
+  function ringDist(r1, r2) {
+    const d2 = ringDistSq(r1, r2, true, 0);
+    return d2 === 0 ? 0 : Math.sqrt(d2);
+  }
+  // Exact predicate `ringDist(r1, r2) <= threshold` with fast vertex-pair accept and early exit.
+  // Boundary margin (1e-9 m) falls back to exact `ringDist` so FP rounding can never flip a decision.
+  function ringDistLeq(r1, r2, b1, b2, threshold, threshMinusSq, threshPlusSq) {
+    const p0 = r1[0], q0 = r2[0];
+    const vx = p0.x - q0.x, vy = p0.y - q0.y;
+    if (vx * vx + vy * vy <= threshMinusSq) return true;
+    const overlap = b1.minX <= b2.maxX && b2.minX <= b1.maxX && b1.minY <= b2.maxY && b2.minY <= b1.maxY;
+    const d2 = ringDistSq(r1, r2, overlap, threshMinusSq);
+    if (d2 <= threshMinusSq) return true;
+    if (d2 > threshPlusSq) return false;
+    return ringDist(r1, r2) <= threshold;
+  }
+  function ringDistToPointSq(px, py, ring) {
+    if (pointInRingXY(px, py, ring)) return 0;
     let best = Infinity;
-    for (let i = 0; i < ring.length; i++) {
-      const d = pointSegDist(p, ring[i], ring[(i + 1) % ring.length]);
+    const n = ring.length;
+    for (let i = 0; i < n; i++) {
+      const a = ring[i], b = ring[i + 1 === n ? 0 : i + 1];
+      const d = pointSegDistSq(px, py, a.x, a.y, b.x, b.y);
       if (d < best) best = d;
     }
     return best;
+  }
+  function ringDistToPoint(p, ring) {
+    const d2 = ringDistToPointSq(p.x, p.y, ring);
+    return d2 === 0 ? 0 : Math.sqrt(d2);
   }
 
   // ---------- Ring buffer contour (audit/display aid — no psak math depends on it) ----------
@@ -161,74 +233,171 @@
     const nx = Math.ceil((bb.maxX + dist + 2 * cell - x0) / cell) + 2;
     const ny = Math.ceil((bb.maxY + dist + 2 * cell - y0) / cell) + 2;
     const f = new Float64Array(nx * ny);
+    const rn = ring.length;
+    const rx = new Float64Array(rn), ry = new Float64Array(rn);
+    const abx = new Float64Array(rn), aby = new Float64Array(rn), invLen2 = new Float64Array(rn);
+    for (let k = 0; k < rn; k++) {
+      const a = ring[k], b = ring[k + 1 === rn ? 0 : k + 1];
+      rx[k] = a.x; ry[k] = a.y;
+      const ex = b.x - a.x, ey = b.y - a.y;
+      abx[k] = ex; aby[k] = ey;
+      const l2 = ex * ex + ey * ey;
+      invLen2[k] = l2 === 0 ? 0 : 1 / l2;
+    }
+    const skipBound = dist + 2 * cell;
+    const skipBoundSq = skipBound * skipBound;
+    const innerBound = dist - 2 * cell;
+    const innerBoundSq = innerBound > 0 ? innerBound * innerBound : -1;
+    const p0x = rx[0], p0y = ry[0];
+    const bbMinX = bb.minX, bbMaxX = bb.maxX, bbMinY = bb.minY, bbMaxY = bb.maxY;
     for (let j = 0; j < ny; j++) {
+      const py = y0 + j * cell;
+      const dy = py < bbMinY ? bbMinY - py : (py > bbMaxY ? py - bbMaxY : 0);
+      const dy2 = dy * dy;
+      const inY = dy === 0;
+      const py0d = py - p0y, py0d2 = py0d * py0d;
+      const rowOff = j * nx;
       for (let i = 0; i < nx; i++) {
-        const p = { x: x0 + i * cell, y: y0 + j * cell };
-        // bbox distance is a lower bound on ring distance — skip exact eval far outside
-        const dx = Math.max(bb.minX - p.x, p.x - bb.maxX, 0);
-        const dy = Math.max(bb.minY - p.y, p.y - bb.maxY, 0);
-        const lb = Math.hypot(dx, dy);
-        f[j * nx + i] = (lb > dist + 2 * cell ? lb : ringDistToPoint(p, ring)) - dist;
-      }
-    }
-    const at = (i, j) => f[j * nx + i];
-    const pt = (i, j) => ({ x: x0 + i * cell, y: y0 + j * cell });
-    const inside = (v) => v < 0;
-    // Crossing points are cached per grid EDGE and shared by both adjacent cells, so
-    // loop stitching works by object identity — no floating-point key matching.
-    const hPts = new Map(), vPts = new Map(); // edge (i,j)->(i+1,j) / (i,j)->(i,j+1)
-    function cross(cache, idx, pa, pb, va, vb) {
-      let p = cache.get(idx);
-      if (!p) {
-        const t = va / (va - vb);
-        p = { x: pa.x + (pb.x - pa.x) * t, y: pa.y + (pb.y - pa.y) * t };
-        cache.set(idx, p);
-      }
-      return p;
-    }
-    const out = new Map(); // contour point -> next contour point (inside kept on the left)
-    for (let j = 0; j < ny - 1; j++) {
-      for (let i = 0; i < nx - 1; i++) {
-        const vA = at(i, j), vB = at(i + 1, j), vC = at(i + 1, j + 1), vD = at(i, j + 1);
-        const code = (inside(vA) ? 1 : 0) | (inside(vB) ? 2 : 0) |
-                     (inside(vC) ? 4 : 0) | (inside(vD) ? 8 : 0);
-        if (code === 0 || code === 15) continue;
-        const eAB = () => cross(hPts, j * nx + i, pt(i, j), pt(i + 1, j), vA, vB);
-        const eBC = () => cross(vPts, j * nx + i + 1, pt(i + 1, j), pt(i + 1, j + 1), vB, vC);
-        const eCD = () => cross(hPts, (j + 1) * nx + i, pt(i, j + 1), pt(i + 1, j + 1), vD, vC);
-        const eDA = () => cross(vPts, j * nx + i, pt(i, j), pt(i, j + 1), vA, vD);
-        const seg = (a, b) => out.set(a, b);
-        switch (code) {
-          case 1: seg(eAB(), eDA()); break;
-          case 2: seg(eBC(), eAB()); break;
-          case 4: seg(eCD(), eBC()); break;
-          case 8: seg(eDA(), eCD()); break;
-          case 14: seg(eDA(), eAB()); break;
-          case 13: seg(eAB(), eBC()); break;
-          case 11: seg(eBC(), eCD()); break;
-          case 7: seg(eCD(), eDA()); break;
-          case 3: seg(eBC(), eDA()); break;
-          case 12: seg(eDA(), eBC()); break;
-          case 6: seg(eCD(), eAB()); break;
-          case 9: seg(eAB(), eCD()); break;
-          case 5: // saddle — disambiguate with the cell-center value
-            if (inside((vA + vB + vC + vD) / 4)) { seg(eAB(), eBC()); seg(eCD(), eDA()); }
-            else { seg(eAB(), eDA()); seg(eCD(), eBC()); }
-            break;
-          case 10:
-            if (inside((vA + vB + vC + vD) / 4)) { seg(eDA(), eAB()); seg(eBC(), eCD()); }
-            else { seg(eBC(), eAB()); seg(eDA(), eCD()); }
-            break;
+        const px = x0 + i * cell;
+        const dx = px < bbMinX ? bbMinX - px : (px > bbMaxX ? px - bbMaxX : 0);
+        const lb2 = dx * dx + dy2;
+        if (lb2 > skipBoundSq) {
+          // Far outside contour: all 4 neighbors are also > 0, so sign (+1) is exact
+          f[rowOff + i] = 1;
+          continue;
+        }
+        const px0d = px - p0x;
+        if (px0d * px0d + py0d2 < innerBoundSq) {
+          // Deep inside contour (within dist - 2*cell of ring vertex 0): all 4 neighbors are also < 0
+          f[rowOff + i] = -1;
+          continue;
+        }
+        // Check pointInRing only if point is inside ring's bbox
+        let insideRing = false;
+        if (inY && dx === 0) {
+          for (let a = 0, b = rn - 1; a < rn; b = a++) {
+            const ay = ry[a], by = ry[b];
+            if ((ay > py) !== (by > py) &&
+                px < ((rx[b] - rx[a]) * (py - ay)) / (by - ay) + rx[a]) {
+              insideRing = !insideRing;
+            }
+          }
+        }
+        if (insideRing) {
+          f[rowOff + i] = -dist;
+        } else {
+          let best2 = Infinity;
+          for (let k = 0; k < rn; k++) {
+            const ax = rx[k], ay = ry[k];
+            const inv = invLen2[k];
+            let t = inv === 0 ? 0 : ((px - ax) * abx[k] + (py - ay) * aby[k]) * inv;
+            if (t < 0) t = 0; else if (t > 1) t = 1;
+            const ddx = px - (ax + t * abx[k]), ddy = py - (ay + t * aby[k]);
+            const d2 = ddx * ddx + ddy * ddy;
+            if (d2 < best2) best2 = d2;
+          }
+          f[rowOff + i] = Math.sqrt(best2) - dist;
         }
       }
     }
-    const visited = new Set();
+    // Flat edge-to-point-id tables and linked-list stitching: zero Map/Set/closure allocations.
+    const totalNodes = nx * ny;
+    const hIdx = new Int32Array(totalNodes);
+    const vIdx = new Int32Array(totalNodes);
+    hIdx.fill(-1);
+    vIdx.fill(-1);
+    const pts = [];
+    let nextCap = 256;
+    let nextPt = new Int32Array(nextCap);
+    nextPt.fill(-1);
+    function getH(idx, pax, pay, pbx, pby, va, vb) {
+      let id = hIdx[idx];
+      if (id < 0) {
+        id = pts.length;
+        const t = va / (va - vb);
+        pts.push({ x: pax + (pbx - pax) * t, y: pay + (pby - pay) * t });
+        hIdx[idx] = id;
+        if (id >= nextCap) {
+          const grown = new Int32Array(nextCap * 2);
+          grown.fill(-1);
+          grown.set(nextPt);
+          nextPt = grown;
+          nextCap *= 2;
+        }
+      }
+      return id;
+    }
+    function getV(idx, pax, pay, pbx, pby, va, vb) {
+      let id = vIdx[idx];
+      if (id < 0) {
+        id = pts.length;
+        const t = va / (va - vb);
+        pts.push({ x: pax + (pbx - pax) * t, y: pay + (pby - pay) * t });
+        vIdx[idx] = id;
+        if (id >= nextCap) {
+          const grown = new Int32Array(nextCap * 2);
+          grown.fill(-1);
+          grown.set(nextPt);
+          nextPt = grown;
+          nextCap *= 2;
+        }
+      }
+      return id;
+    }
+    for (let j = 0; j < ny - 1; j++) {
+      const py0 = y0 + j * cell, py1 = py0 + cell;
+      const r0 = j * nx, r1 = r0 + nx;
+      for (let i = 0; i < nx - 1; i++) {
+        const vA = f[r0 + i], vB = f[r0 + i + 1], vC = f[r1 + i + 1], vD = f[r1 + i];
+        const code = (vA < 0 ? 1 : 0) | (vB < 0 ? 2 : 0) | (vC < 0 ? 4 : 0) | (vD < 0 ? 8 : 0);
+        if (code === 0 || code === 15) continue;
+        const px0 = x0 + i * cell, px1 = px0 + cell;
+        switch (code) {
+          case 1: nextPt[getH(r0 + i, px0, py0, px1, py0, vA, vB)] = getV(r0 + i, px0, py0, px0, py1, vA, vD); break;
+          case 2: nextPt[getV(r0 + i + 1, px1, py0, px1, py1, vB, vC)] = getH(r0 + i, px0, py0, px1, py0, vA, vB); break;
+          case 4: nextPt[getH(r1 + i, px0, py1, px1, py1, vD, vC)] = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC); break;
+          case 8: nextPt[getV(r0 + i, px0, py0, px0, py1, vA, vD)] = getH(r1 + i, px0, py1, px1, py1, vD, vC); break;
+          case 14: nextPt[getV(r0 + i, px0, py0, px0, py1, vA, vD)] = getH(r0 + i, px0, py0, px1, py0, vA, vB); break;
+          case 13: nextPt[getH(r0 + i, px0, py0, px1, py0, vA, vB)] = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC); break;
+          case 11: nextPt[getV(r0 + i + 1, px1, py0, px1, py1, vB, vC)] = getH(r1 + i, px0, py1, px1, py1, vD, vC); break;
+          case 7: nextPt[getH(r1 + i, px0, py1, px1, py1, vD, vC)] = getV(r0 + i, px0, py0, px0, py1, vA, vD); break;
+          case 3: nextPt[getV(r0 + i + 1, px1, py0, px1, py1, vB, vC)] = getV(r0 + i, px0, py0, px0, py1, vA, vD); break;
+          case 12: nextPt[getV(r0 + i, px0, py0, px0, py1, vA, vD)] = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC); break;
+          case 6: nextPt[getH(r1 + i, px0, py1, px1, py1, vD, vC)] = getH(r0 + i, px0, py0, px1, py0, vA, vB); break;
+          case 9: nextPt[getH(r0 + i, px0, py0, px1, py0, vA, vB)] = getH(r1 + i, px0, py1, px1, py1, vD, vC); break;
+          case 5: {
+            const pAB = getH(r0 + i, px0, py0, px1, py0, vA, vB);
+            const pBC = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC);
+            const pCD = getH(r1 + i, px0, py1, px1, py1, vD, vC);
+            const pDA = getV(r0 + i, px0, py0, px0, py1, vA, vD);
+            if ((vA + vB + vC + vD) < 0) { nextPt[pAB] = pBC; nextPt[pCD] = pDA; }
+            else { nextPt[pAB] = pDA; nextPt[pCD] = pBC; }
+            break;
+          }
+          case 10: {
+            const pAB = getH(r0 + i, px0, py0, px1, py0, vA, vB);
+            const pBC = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC);
+            const pCD = getH(r1 + i, px0, py1, px1, py1, vD, vC);
+            const pDA = getV(r0 + i, px0, py0, px0, py1, vA, vD);
+            if ((vA + vB + vC + vD) < 0) { nextPt[pDA] = pAB; nextPt[pBC] = pCD; }
+            else { nextPt[pBC] = pAB; nextPt[pDA] = pCD; }
+            break;
+          }
+        }
+      }
+    }
+    const nPts = pts.length;
+    const visited = new Uint8Array(nPts);
     const loops = [];
-    for (const start of out.keys()) {
-      if (visited.has(start)) continue;
+    for (let start = 0; start < nPts; start++) {
+      if (visited[start] || nextPt[start] < 0) continue;
       const loop = [];
       let p = start;
-      while (p && !visited.has(p)) { visited.add(p); loop.push(p); p = out.get(p); }
+      while (p >= 0 && !visited[p]) {
+        visited[p] = 1;
+        loop.push(pts[p]);
+        p = nextPt[p];
+      }
       if (p === start && loop.length >= 8) loops.push(loop);
     }
     return loops;
@@ -263,14 +432,21 @@
 
   // ---------- Union-find ----------
   function UnionFind(n) {
-    const parent = new Array(n).fill(0).map((_, i) => i);
+    const parent = new Int32Array(n);
+    const rank = new Uint8Array(n);
+    for (let i = 0; i < n; i++) parent[i] = i;
     function find(i) {
       while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; }
       return i;
     }
     return {
       find,
-      union(a, b) { const ra = find(a), rb = find(b); if (ra !== rb) parent[ra] = rb; },
+      union(a, b) {
+        const ra = find(a), rb = find(b);
+        if (ra === rb) return;
+        if (rank[ra] < rank[rb]) parent[ra] = rb;
+        else { parent[rb] = ra; if (rank[ra] === rank[rb]) rank[ra]++; }
+      },
     };
   }
 
@@ -278,45 +454,350 @@
   // buildings: [{ring, bbox, included}]; threshold in meters (70 2/3 amos).
   function clusterBuildings(buildings, threshold) {
     const n = buildings.length;
-    const uf = UnionFind(n);
-    const grid = GridIndex(Math.max(threshold, 25));
-    buildings.forEach((b, i) => { if (b.included) grid.insert(i, b.bbox); });
+    const labels = new Array(n).fill(-1);
+    if (n === 0) return labels;
+
+    const cellSize = Math.max(threshold, 25);
+    const invCell = 1 / cellSize;
+    const threshMinus = Math.max(0, threshold - 1e-9);
+    const threshPlus = threshold + 1e-9;
+    const threshMinusSq = threshMinus * threshMinus;
+    const threshPlusSq = threshPlus * threshPlus;
+
+    const parent = new Int32Array(n);
+    const rank = new Uint8Array(n);
+    const bMinX = new Float64Array(n);
+    const bMinY = new Float64Array(n);
+    const bMaxX = new Float64Array(n);
+    const bMaxY = new Float64Array(n);
+    const p0x = new Float64Array(n);
+    const p0y = new Float64Array(n);
+    const includedIdx = [];
+
+    let gxMin = Infinity, gxMax = -Infinity, gyMin = Infinity, gyMax = -Infinity;
     for (let i = 0; i < n; i++) {
-      if (!buildings[i].included) continue;
-      const cand = grid.query(expandRect(buildings[i].bbox, threshold));
-      for (const j of cand) {
-        if (j <= i || !buildings[j].included) continue;
-        if (bboxGap(buildings[i].bbox, buildings[j].bbox) > threshold) continue;
-        if (ringDist(buildings[i].ring, buildings[j].ring) <= threshold) uf.union(i, j);
+      parent[i] = i;
+      const b = buildings[i];
+      if (!b.included) continue;
+      includedIdx.push(i);
+      const bb = b.bbox;
+      bMinX[i] = bb.minX; bMinY[i] = bb.minY;
+      bMaxX[i] = bb.maxX; bMaxY[i] = bb.maxY;
+      const p0 = b.ring[0];
+      p0x[i] = p0.x; p0y[i] = p0.y;
+      const x0 = Math.floor(bb.minX * invCell), x1 = Math.floor(bb.maxX * invCell);
+      const y0 = Math.floor(bb.minY * invCell), y1 = Math.floor(bb.maxY * invCell);
+      if (x0 < gxMin) gxMin = x0; if (x1 > gxMax) gxMax = x1;
+      if (y0 < gyMin) gyMin = y0; if (y1 > gyMax) gyMax = y1;
+    }
+
+    const incCount = includedIdx.length;
+    if (incCount === 0) return labels;
+
+    const gridW = gxMax - gxMin + 1;
+    const gridH = gyMax - gyMin + 1;
+    const useFlatGrid = gridW > 0 && gridH > 0 && gridW * gridH <= 2000000;
+    const seenStamp = new Int32Array(n);
+
+    if (useFlatGrid) {
+      const totalCells = gridW * gridH;
+      const counts = new Int32Array(totalCells);
+      let totalEntries = 0;
+      for (let k = 0; k < incCount; k++) {
+        const i = includedIdx[k];
+        const x0 = Math.floor(bMinX[i] * invCell) - gxMin;
+        const x1 = Math.floor(bMaxX[i] * invCell) - gxMin;
+        const y0 = Math.floor(bMinY[i] * invCell) - gyMin;
+        const y1 = Math.floor(bMaxY[i] * invCell) - gyMin;
+        for (let cy = y0; cy <= y1; cy++) {
+          const row = cy * gridW;
+          for (let cx = x0; cx <= x1; cx++) {
+            counts[row + cx]++;
+            totalEntries++;
+          }
+        }
+      }
+      const offsets = new Int32Array(totalCells + 1);
+      for (let c = 0; c < totalCells; c++) offsets[c + 1] = offsets[c] + counts[c];
+      const cursor = offsets.subarray(0, totalCells).slice();
+      const items = new Int32Array(totalEntries);
+      for (let k = 0; k < incCount; k++) {
+        const i = includedIdx[k];
+        const x0 = Math.floor(bMinX[i] * invCell) - gxMin;
+        const x1 = Math.floor(bMaxX[i] * invCell) - gxMin;
+        const y0 = Math.floor(bMinY[i] * invCell) - gyMin;
+        const y1 = Math.floor(bMaxY[i] * invCell) - gyMin;
+        for (let cy = y0; cy <= y1; cy++) {
+          const row = cy * gridW;
+          for (let cx = x0; cx <= x1; cx++) {
+            items[cursor[row + cx]++] = i;
+          }
+        }
+      }
+
+      // Cell-pair sweep with cell-root collapsing:
+      // Because cellSize >= threshold and every building is inserted into all cells its bbox touches,
+      // any pair (i, j) with bboxGap <= threshold appears either in the same cell or in two 8-adjacent
+      // cells (covered by the 4 forward neighbor directions).
+      // Pass 1: link within each cell and record whether every building in the cell shares one UF root.
+      const cellRoot = new Int32Array(totalCells);
+      cellRoot.fill(-1);
+      for (let c = 0; c < totalCells; c++) {
+        const s = offsets[c], e = offsets[c + 1];
+        if (s === e) continue;
+        if (e - s === 1) {
+          cellRoot[c] = items[s];
+          continue;
+        }
+        for (let p = s; p < e; p++) {
+          const i = items[p];
+          let ri = i;
+          while (parent[ri] !== ri) { parent[ri] = parent[parent[ri]]; ri = parent[ri]; }
+          const iMinX = bMinX[i], iMinY = bMinY[i], iMaxX = bMaxX[i], iMaxY = bMaxY[i];
+          const ix0 = p0x[i], iy0 = p0y[i];
+          const bi = buildings[i];
+          for (let q = p + 1; q < e; q++) {
+            const j = items[q];
+            let rj = j;
+            while (parent[rj] !== rj) { parent[rj] = parent[parent[rj]]; rj = parent[rj]; }
+            if (rj === ri) continue;
+            let dx = iMinX - bMaxX[j];
+            if (dx < 0) { const dx2 = bMinX[j] - iMaxX; dx = dx2 > 0 ? dx2 : 0; }
+            const dxSq = dx * dx;
+            if (dxSq > threshPlusSq) continue;
+            let dy = iMinY - bMaxY[j];
+            if (dy < 0) { const dy2 = bMinY[j] - iMaxY; dy = dy2 > 0 ? dy2 : 0; }
+            if (dxSq + dy * dy > threshPlusSq) continue;
+            const vx = ix0 - p0x[j], vy = iy0 - p0y[j];
+            let linked = vx * vx + vy * vy <= threshMinusSq;
+            if (!linked) {
+              const bj = buildings[j];
+              linked = ringDistLeq(bi.ring, bj.ring, bi.bbox, bj.bbox, threshold, threshMinusSq, threshPlusSq);
+            }
+            if (linked) {
+              if (rank[ri] < rank[rj]) { parent[ri] = rj; ri = rj; }
+              else { parent[rj] = ri; if (rank[ri] === rank[rj]) rank[ri]++; }
+            }
+          }
+        }
+        // Check if all items in cell c now share a single root
+        let r0 = items[s];
+        while (parent[r0] !== r0) { parent[r0] = parent[parent[r0]]; r0 = parent[r0]; }
+        let uniform = true;
+        for (let p = s + 1; p < e; p++) {
+          let rp = items[p];
+          while (parent[rp] !== rp) { parent[rp] = parent[parent[rp]]; rp = parent[rp]; }
+          if (rp !== r0) { uniform = false; break; }
+        }
+        if (uniform) cellRoot[c] = r0;
+      }
+
+      // Pass 2: link each non-empty cell with its 4 forward 8-neighbors:
+      // (+1, 0), (-1, +1), (0, +1), (+1, +1).
+      const linkCellPair = (c1, c2) => {
+        const s2 = offsets[c2], e2 = offsets[c2 + 1];
+        if (s2 === e2) return;
+        const cr1 = cellRoot[c1], cr2 = cellRoot[c2];
+        if (cr1 >= 0 && cr2 >= 0) {
+          let r1 = cr1;
+          while (parent[r1] !== r1) { parent[r1] = parent[parent[r1]]; r1 = parent[r1]; }
+          cellRoot[c1] = r1;
+          let r2 = cr2;
+          while (parent[r2] !== r2) { parent[r2] = parent[parent[r2]]; r2 = parent[r2]; }
+          cellRoot[c2] = r2;
+          if (r1 === r2) return;
+          // Both cells are single-component: linking ANY pair unites both entire cells immediately!
+          const s1 = offsets[c1], e1 = offsets[c1 + 1];
+          for (let p = s1; p < e1; p++) {
+            const i = items[p];
+            const iMinX = bMinX[i], iMinY = bMinY[i], iMaxX = bMaxX[i], iMaxY = bMaxY[i];
+            const ix0 = p0x[i], iy0 = p0y[i];
+            const bi = buildings[i];
+            for (let q = s2; q < e2; q++) {
+              const j = items[q];
+              let dx = iMinX - bMaxX[j];
+              if (dx < 0) { const dx2 = bMinX[j] - iMaxX; dx = dx2 > 0 ? dx2 : 0; }
+              const dxSq = dx * dx;
+              if (dxSq > threshPlusSq) continue;
+              let dy = iMinY - bMaxY[j];
+              if (dy < 0) { const dy2 = bMinY[j] - iMaxY; dy = dy2 > 0 ? dy2 : 0; }
+              if (dxSq + dy * dy > threshPlusSq) continue;
+              const vx = ix0 - p0x[j], vy = iy0 - p0y[j];
+              let linked = vx * vx + vy * vy <= threshMinusSq;
+              if (!linked) {
+                const bj = buildings[j];
+                linked = ringDistLeq(bi.ring, bj.ring, bi.bbox, bj.bbox, threshold, threshMinusSq, threshPlusSq);
+              }
+              if (linked) {
+                let nr;
+                if (rank[r1] < rank[r2]) { parent[r1] = r2; nr = r2; }
+                else { parent[r2] = r1; if (rank[r1] === rank[r2]) rank[r1]++; nr = r1; }
+                cellRoot[c1] = nr;
+                cellRoot[c2] = nr;
+                return;
+              }
+            }
+          }
+          return;
+        }
+        // Mixed-component cell(s): test pairs skipping already-united components
+        const s1 = offsets[c1], e1 = offsets[c1 + 1];
+        for (let p = s1; p < e1; p++) {
+          const i = items[p];
+          let ri = i;
+          while (parent[ri] !== ri) { parent[ri] = parent[parent[ri]]; ri = parent[ri]; }
+          const iMinX = bMinX[i], iMinY = bMinY[i], iMaxX = bMaxX[i], iMaxY = bMaxY[i];
+          const ix0 = p0x[i], iy0 = p0y[i];
+          const bi = buildings[i];
+          for (let q = s2; q < e2; q++) {
+            const j = items[q];
+            let rj = j;
+            while (parent[rj] !== rj) { parent[rj] = parent[parent[rj]]; rj = parent[rj]; }
+            if (rj === ri) continue;
+            let dx = iMinX - bMaxX[j];
+            if (dx < 0) { const dx2 = bMinX[j] - iMaxX; dx = dx2 > 0 ? dx2 : 0; }
+            const dxSq = dx * dx;
+            if (dxSq > threshPlusSq) continue;
+            let dy = iMinY - bMaxY[j];
+            if (dy < 0) { const dy2 = bMinY[j] - iMaxY; dy = dy2 > 0 ? dy2 : 0; }
+            if (dxSq + dy * dy > threshPlusSq) continue;
+            const vx = ix0 - p0x[j], vy = iy0 - p0y[j];
+            let linked = vx * vx + vy * vy <= threshMinusSq;
+            if (!linked) {
+              const bj = buildings[j];
+              linked = ringDistLeq(bi.ring, bj.ring, bi.bbox, bj.bbox, threshold, threshMinusSq, threshPlusSq);
+            }
+            if (linked) {
+              if (rank[ri] < rank[rj]) { parent[ri] = rj; ri = rj; }
+              else { parent[rj] = ri; if (rank[ri] === rank[rj]) rank[ri]++; }
+            }
+          }
+        }
+      };
+
+      for (let cy = 0; cy < gridH; cy++) {
+        const row = cy * gridW;
+        const hasNextY = cy + 1 < gridH;
+        const nextRow = row + gridW;
+        for (let cx = 0; cx < gridW; cx++) {
+          const c = row + cx;
+          if (offsets[c] === offsets[c + 1]) continue;
+          if (cx + 1 < gridW) linkCellPair(c, c + 1);
+          if (hasNextY) {
+            if (cx > 0) linkCellPair(c, nextRow + cx - 1);
+            linkCellPair(c, nextRow + cx);
+            if (cx + 1 < gridW) linkCellPair(c, nextRow + cx + 1);
+          }
+        }
+      }
+    } else {
+      // Sparse fallback for extreme coordinate extents (e.g., synthetic multi-hundred-km tests)
+      const grid = new Map();
+      const key = (cx, cy) => cx + ':' + cy;
+      for (let k = 0; k < incCount; k++) {
+        const i = includedIdx[k];
+        const x0 = Math.floor(bMinX[i] * invCell), x1 = Math.floor(bMaxX[i] * invCell);
+        const y0 = Math.floor(bMinY[i] * invCell), y1 = Math.floor(bMaxY[i] * invCell);
+        for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) {
+          const ck = key(cx, cy);
+          let arr = grid.get(ck);
+          if (!arr) { arr = []; grid.set(ck, arr); }
+          arr.push(i);
+        }
+      }
+      for (let k = 0; k < incCount; k++) {
+        const i = includedIdx[k];
+        const stamp = i + 1;
+        let ri = i;
+        while (parent[ri] !== ri) { parent[ri] = parent[parent[ri]]; ri = parent[ri]; }
+        const iMinX = bMinX[i], iMinY = bMinY[i], iMaxX = bMaxX[i], iMaxY = bMaxY[i];
+        const ix0 = p0x[i], iy0 = p0y[i];
+        const bi = buildings[i];
+        const x0 = Math.floor((iMinX - threshold) * invCell), x1 = Math.floor((iMaxX + threshold) * invCell);
+        const y0 = Math.floor((iMinY - threshold) * invCell), y1 = Math.floor((iMaxY + threshold) * invCell);
+        for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) {
+          const arr = grid.get(key(cx, cy));
+          if (!arr) continue;
+          for (let m = 0; m < arr.length; m++) {
+            const j = arr[m];
+            if (j <= i || seenStamp[j] === stamp) continue;
+            let rj = j;
+            while (parent[rj] !== rj) { parent[rj] = parent[parent[rj]]; rj = parent[rj]; }
+            if (rj === ri) continue;
+            seenStamp[j] = stamp;
+            let dx = iMinX - bMaxX[j];
+            if (dx < 0) { const dx2 = bMinX[j] - iMaxX; dx = dx2 > 0 ? dx2 : 0; }
+            const dxSq = dx * dx;
+            if (dxSq > threshPlusSq) continue;
+            let dy = iMinY - bMaxY[j];
+            if (dy < 0) { const dy2 = bMinY[j] - iMaxY; dy = dy2 > 0 ? dy2 : 0; }
+            if (dxSq + dy * dy > threshPlusSq) continue;
+            const vx = ix0 - p0x[j], vy = iy0 - p0y[j];
+            let linked = vx * vx + vy * vy <= threshMinusSq;
+            if (!linked) {
+              const bj = buildings[j];
+              linked = ringDistLeq(bi.ring, bj.ring, bi.bbox, bj.bbox, threshold, threshMinusSq, threshPlusSq);
+            }
+            if (linked) {
+              if (rank[ri] < rank[rj]) { parent[ri] = rj; ri = rj; }
+              else { parent[rj] = ri; if (rank[ri] === rank[rj]) rank[ri]++; }
+            }
+          }
+        }
       }
     }
+
     const labelMap = new Map();
-    const labels = new Array(n).fill(-1);
-    for (let i = 0; i < n; i++) {
-      if (!buildings[i].included) continue;
-      const r = uf.find(i);
-      if (!labelMap.has(r)) labelMap.set(r, labelMap.size);
-      labels[i] = labelMap.get(r);
+    for (let k = 0; k < incCount; k++) {
+      const i = includedIdx[k];
+      let r = i;
+      while (parent[r] !== r) { parent[r] = parent[parent[r]]; r = parent[r]; }
+      let lab = labelMap.get(r);
+      if (lab === undefined) { lab = labelMap.size; labelMap.set(r, lab); }
+      labels[i] = lab;
     }
     return labels; // -1 = excluded
   }
 
   function buildClusters(buildings, labels) {
-    const map = new Map();
-    labels.forEach((lab, i) => {
-      if (lab < 0) return;
-      if (!map.has(lab)) map.set(lab, { members: [], bbox: null });
-      const c = map.get(lab);
-      c.members.push(i);
-      c.bbox = c.bbox ? bboxUnion(c.bbox, buildings[i].bbox) : { ...buildings[i].bbox };
-    });
-    return [...map.values()];
+    const clusters = [];
+    for (let i = 0; i < labels.length; i++) {
+      const lab = labels[i];
+      if (lab < 0) continue;
+      let c = clusters[lab];
+      const bb = buildings[i].bbox;
+      if (!c) {
+        c = { members: [i], bbox: { minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY } };
+        clusters[lab] = c;
+      } else {
+        c.members.push(i);
+        const cb = c.bbox;
+        if (bb.minX < cb.minX) cb.minX = bb.minX;
+        if (bb.minY < cb.minY) cb.minY = bb.minY;
+        if (bb.maxX > cb.maxX) cb.maxX = bb.maxX;
+        if (bb.maxY > cb.maxY) cb.maxY = bb.maxY;
+      }
+    }
+    return clusters;
   }
 
   function stableClusterKey(memberIds, version) {
     let hash = 2166136261;
-    for (const ch of memberIds.join('\u001f')) {
-      hash ^= ch.charCodeAt(0); hash = Math.imul(hash, 16777619) >>> 0;
+    for (let i = 0; i < memberIds.length; i++) {
+      if (i > 0) {
+        hash ^= 0x1f;
+        hash = Math.imul(hash, 16777619) >>> 0;
+      }
+      const s = memberIds[i];
+      for (let k = 0, len = s.length; k < len; k++) {
+        const code = s.charCodeAt(k);
+        hash ^= code;
+        hash = Math.imul(hash, 16777619) >>> 0;
+        if (code >= 0xD800 && code <= 0xDBFF && k + 1 < len) {
+          const next = s.charCodeAt(k + 1);
+          if (next >= 0xDC00 && next <= 0xDFFF) k++;
+        }
+      }
     }
     return `cluster:${version || 'v3'}:${memberIds.length}:${hash.toString(16).padStart(8, '0')}`;
   }
@@ -334,43 +815,83 @@
   // legacy v2 key saved under the same projection origin and squaring angle.
   function annotateCityQualification(clusters, buildings, minCityHouses, overrides, frameBuildings) {
     const configured = overrides && typeof overrides === 'object' ? overrides : {};
+    const overrideValues = Object.values(configured);
+    const hasOverrides = overrideValues.length > 0;
     const framed = frameBuildings || buildings;
     // Member identity is the building's own stable id, independent of projection and
     // rotation. A missing or duplicated id cannot identify one footprint, so only those
     // fall back to the geometric legacy form (computed in the unrotated input frame).
-    const idCounts = new Map();
-    for (const cluster of clusters) for (const i of cluster.members) {
-      const id = buildings[i].id;
-      if (id != null) idCounts.set(String(id), (idCounts.get(String(id)) || 0) + 1);
-    }
-    const memberId = (i) => {
-      const id = buildings[i].id;
-      return id != null && idCounts.get(String(id)) === 1 ? String(id) : legacyMemberId(buildings[i]);
-    };
-    for (const cluster of clusters) {
-      cluster.memberIds = cluster.members.map(memberId).sort();
-      cluster.key = stableClusterKey(cluster.memberIds);
-      let record = configured[cluster.key];
-      let remapScore = null;
-      if (record == null) {
-        const legacyKey = stableClusterKey(cluster.members.map((i) => legacyMemberId(framed[i])).sort(), 'v2');
-        record = configured[legacyKey];
+    const seenIds = new Set();
+    let dupIds = null;
+    for (let c = 0; c < clusters.length; c++) {
+      const members = clusters[c].members;
+      for (let m = 0; m < members.length; m++) {
+        const rawId = buildings[members[m]].id;
+        if (rawId != null) {
+          const sid = typeof rawId === 'string' ? rawId : String(rawId);
+          if (seenIds.has(sid)) {
+            if (!dupIds) dupIds = new Set();
+            dupIds.add(sid);
+          } else {
+            seenIds.add(sid);
+          }
+        }
       }
-      if (record == null) {
-        const current = new Set(cluster.memberIds);
-        // A legacy saved id is read back as the stable id it embeds.
-        const token = (value) => {
-          const text = String(value);
-          if (current.has(text)) return text;
-          const legacy = LEGACY_MEMBER_ID.exec(text);
-          return legacy ? legacy[1] : text;
+    }
+    const memberId = dupIds
+      ? (i) => {
+          const rawId = buildings[i].id;
+          if (rawId != null) {
+            const sid = typeof rawId === 'string' ? rawId : String(rawId);
+            if (!dupIds.has(sid)) return sid;
+          }
+          return legacyMemberId(buildings[i]);
+        }
+      : (i) => {
+          const rawId = buildings[i].id;
+          return rawId != null ? (typeof rawId === 'string' ? rawId : String(rawId)) : legacyMemberId(buildings[i]);
         };
-        for (const candidate of Object.values(configured)) {
-          if (!candidate || typeof candidate !== 'object' || !Array.isArray(candidate.memberIds) || typeof candidate.decision !== 'boolean') continue;
-          const old = new Set(candidate.memberIds.map(token));
-          let shared = 0; for (const id of current) if (old.has(id)) shared++;
-          const score = shared / Math.max(1, current.size + old.size - shared);
-          if (score >= 0.8 && (remapScore == null || score > remapScore)) { record = candidate; remapScore = score; }
+    for (let c = 0; c < clusters.length; c++) {
+      const cluster = clusters[c];
+      const members = cluster.members;
+      const mlen = members.length;
+      const memberIds = new Array(mlen);
+      let houseCount = 0;
+      for (let m = 0; m < mlen; m++) {
+        const idx = members[m];
+        memberIds[m] = memberId(idx);
+        if (!buildings[idx].joinOnly) houseCount++;
+      }
+      memberIds.sort();
+      cluster.memberIds = memberIds;
+      cluster.key = stableClusterKey(memberIds);
+      let record = null;
+      let remapScore = null;
+      if (hasOverrides) {
+        record = configured[cluster.key];
+        if (record == null) {
+          const legacyIds = new Array(mlen);
+          for (let m = 0; m < mlen; m++) legacyIds[m] = legacyMemberId(framed[members[m]]);
+          legacyIds.sort();
+          const legacyKey = stableClusterKey(legacyIds, 'v2');
+          record = configured[legacyKey];
+        }
+        if (record == null) {
+          const current = new Set(memberIds);
+          const token = (value) => {
+            const text = String(value);
+            if (current.has(text)) return text;
+            const legacy = LEGACY_MEMBER_ID.exec(text);
+            return legacy ? legacy[1] : text;
+          };
+          for (let o = 0; o < overrideValues.length; o++) {
+            const candidate = overrideValues[o];
+            if (!candidate || typeof candidate !== 'object' || !Array.isArray(candidate.memberIds) || typeof candidate.decision !== 'boolean') continue;
+            const old = new Set(candidate.memberIds.map(token));
+            let shared = 0; for (const id of current) if (old.has(id)) shared++;
+            const score = shared / Math.max(1, current.size + old.size - shared);
+            if (score >= 0.8 && (remapScore == null || score > remapScore)) { record = candidate; remapScore = score; }
+          }
         }
       }
       const decision = typeof record === 'boolean' ? record : record && typeof record.decision === 'boolean' ? record.decision : null;
@@ -378,10 +899,10 @@
         ? record.basis : null;
       const evidence = record && typeof record === 'object' && typeof record.evidence === 'string'
         ? record.evidence.trim().slice(0, 1000) : '';
-      cluster.houseCount = cluster.members.reduce((count, index) => count + (buildings[index].joinOnly ? 0 : 1), 0);
+      cluster.houseCount = houseCount;
       cluster.qualifiesAsCity = typeof decision === 'boolean'
         ? decision
-        : cluster.houseCount >= minCityHouses;
+        : houseCount >= minCityHouses;
       cluster.qualificationSource = typeof decision === 'boolean'
         ? (remapScore == null ? 'reviewer' : 'reviewer-remapped')
         : 'provisional-six-footprint-proxy';
@@ -398,29 +919,189 @@
   // minimum-area rectangle around the settlement, then use a deliberately strict
   // fill-ratio test before calling the settlement "already rectangular".  Irregular
   // shapes fall back to the true-north/world-direction rectangle (SA OC 398:2-3).
-  function convexHull(points) {
-    const unique = [...new Map(points.map((p) => [`${p.x},${p.y}`, p])).values()]
-      .sort((a, b) => a.x - b.x || a.y - b.y);
-    if (unique.length <= 2) return unique;
-    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  function monotoneChainFromSorted(sorted) {
+    const n = sorted.length;
+    if (n <= 1) return sorted.slice();
+    // Deduplicate consecutive identical (x, y) without string/Map allocations
+    const unique = [sorted[0]];
+    for (let i = 1; i < n; i++) {
+      const p = sorted[i], prev = unique[unique.length - 1];
+      if (p.x !== prev.x || p.y !== prev.y) unique.push(p);
+    }
+    const ulen = unique.length;
+    if (ulen <= 2) return unique;
     const lower = [];
-    for (const p of unique) {
-      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    for (let i = 0; i < ulen; i++) {
+      const p = unique[i];
+      while (lower.length >= 2) {
+        const o = lower[lower.length - 2], a = lower[lower.length - 1];
+        if ((a.x - o.x) * (p.y - o.y) - (a.y - o.y) * (p.x - o.x) <= 0) lower.pop();
+        else break;
+      }
       lower.push(p);
     }
     const upper = [];
-    for (let i = unique.length - 1; i >= 0; i--) {
+    for (let i = ulen - 1; i >= 0; i--) {
       const p = unique[i];
-      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+      while (upper.length >= 2) {
+        const o = upper[upper.length - 2], a = upper[upper.length - 1];
+        if ((a.x - o.x) * (p.y - o.y) - (a.y - o.y) * (p.x - o.x) <= 0) upper.pop();
+        else break;
+      }
       upper.push(p);
     }
     lower.pop(); upper.pop();
-    return lower.concat(upper);
+    for (let i = 0; i < upper.length; i++) lower.push(upper[i]);
+    return lower;
+  }
+
+  // Build the 8-extreme Akl-Toussaint interior polygon edges (CCW) from extreme points.
+  // Any point strictly inside every edge (by > 1e-7 * edgeLen) is strictly inside the
+  // convex hull of actual input points and can never be a hull vertex.
+  function buildOctagonFilter(extPts) {
+    extPts.sort((a, b) => a.x - b.x || a.y - b.y);
+    const oct = monotoneChainFromSorted(extPts);
+    const m = oct.length;
+    if (m < 3) return null;
+    const ox = new Float64Array(m), oy = new Float64Array(m);
+    const edx = new Float64Array(m), edy = new Float64Array(m), eps = new Float64Array(m);
+    for (let k = 0; k < m; k++) {
+      const a = oct[k], b = oct[k + 1 === m ? 0 : k + 1];
+      ox[k] = a.x; oy[k] = a.y;
+      const dx = b.x - a.x, dy = b.y - a.y;
+      edx[k] = dx; edy[k] = dy;
+      eps[k] = 1e-7 * Math.hypot(dx, dy);
+    }
+    return { m, ox, oy, edx, edy, eps };
+  }
+
+  function convexHull(points) {
+    const n = points.length;
+    if (n === 0) return [];
+    if (n <= 32) {
+      const copy = points.slice();
+      copy.sort((a, b) => a.x - b.x || a.y - b.y);
+      return monotoneChainFromSorted(copy);
+    }
+    let pMinX = points[0], pMaxX = points[0], pMinY = points[0], pMaxY = points[0];
+    let pMinSum = points[0], pMaxSum = points[0], pMinDiff = points[0], pMaxDiff = points[0];
+    let minSum = pMinSum.x + pMinSum.y, maxSum = minSum;
+    let minDiff = pMinDiff.x - pMinDiff.y, maxDiff = minDiff;
+    for (let i = 1; i < n; i++) {
+      const p = points[i], x = p.x, y = p.y;
+      if (x < pMinX.x) pMinX = p;
+      if (x > pMaxX.x) pMaxX = p;
+      if (y < pMinY.y) pMinY = p;
+      if (y > pMaxY.y) pMaxY = p;
+      const s = x + y;
+      if (s < minSum) { minSum = s; pMinSum = p; }
+      if (s > maxSum) { maxSum = s; pMaxSum = p; }
+      const d = x - y;
+      if (d < minDiff) { minDiff = d; pMinDiff = p; }
+      if (d > maxDiff) { maxDiff = d; pMaxDiff = p; }
+    }
+    const oct = buildOctagonFilter([pMinX, pMaxX, pMinY, pMaxY, pMinSum, pMaxSum, pMinDiff, pMaxDiff]);
+    if (!oct) {
+      const copy = points.slice();
+      copy.sort((a, b) => a.x - b.x || a.y - b.y);
+      return monotoneChainFromSorted(copy);
+    }
+    const { m, ox, oy, edx, edy, eps } = oct;
+    const kept = [];
+    for (let i = 0; i < n; i++) {
+      const p = points[i], x = p.x, y = p.y;
+      let strictlyInside = true;
+      for (let k = 0; k < m; k++) {
+        if (edx[k] * (y - oy[k]) - edy[k] * (x - ox[k]) <= eps[k]) {
+          strictlyInside = false;
+          break;
+        }
+      }
+      if (!strictlyInside) kept.push(p);
+    }
+    kept.sort((a, b) => a.x - b.x || a.y - b.y);
+    return monotoneChainFromSorted(kept);
+  }
+
+  // Computes convexHull over all vertices of a cluster's member buildings without
+  // allocating a giant flat array of every building vertex.
+  function convexHullFromCluster(cluster, buildings) {
+    const members = cluster.members;
+    const mlen = members.length;
+    if (mlen === 0) return [];
+    if (mlen <= 8) {
+      const pts = [];
+      for (let i = 0; i < mlen; i++) {
+        const ring = buildings[members[i]].ring;
+        for (let k = 0; k < ring.length; k++) pts.push(ring[k]);
+      }
+      return convexHull(pts);
+    }
+    const firstP = buildings[members[0]].ring[0];
+    let pMinX = firstP, pMaxX = firstP, pMinY = firstP, pMaxY = firstP;
+    let pMinSum = firstP, pMaxSum = firstP, pMinDiff = firstP, pMaxDiff = firstP;
+    let minSum = firstP.x + firstP.y, maxSum = minSum;
+    let minDiff = firstP.x - firstP.y, maxDiff = minDiff;
+    for (let i = 0; i < mlen; i++) {
+      const ring = buildings[members[i]].ring;
+      for (let k = 0, rlen = ring.length; k < rlen; k++) {
+        const p = ring[k], x = p.x, y = p.y;
+        if (x < pMinX.x) pMinX = p;
+        if (x > pMaxX.x) pMaxX = p;
+        if (y < pMinY.y) pMinY = p;
+        if (y > pMaxY.y) pMaxY = p;
+        const s = x + y;
+        if (s < minSum) { minSum = s; pMinSum = p; }
+        if (s > maxSum) { maxSum = s; pMaxSum = p; }
+        const d = x - y;
+        if (d < minDiff) { minDiff = d; pMinDiff = p; }
+        if (d > maxDiff) { maxDiff = d; pMaxDiff = p; }
+      }
+    }
+    const oct = buildOctagonFilter([pMinX, pMaxX, pMinY, pMaxY, pMinSum, pMaxSum, pMinDiff, pMaxDiff]);
+    const kept = [];
+    if (!oct) {
+      for (let i = 0; i < mlen; i++) {
+        const ring = buildings[members[i]].ring;
+        for (let k = 0; k < ring.length; k++) kept.push(ring[k]);
+      }
+    } else {
+      const { m, ox, oy, edx, edy, eps } = oct;
+      for (let i = 0; i < mlen; i++) {
+        const b = buildings[members[i]];
+        // Fast reject entire building if all 4 bbox corners are strictly inside the octagon
+        const bb = b.bbox;
+        let boxInside = true;
+        for (let k = 0; k < m; k++) {
+          const ex = edx[k], ey = edy[k], okx = ox[k], oky = oy[k], ek = eps[k];
+          // Minimum value of ex*(y - oky) - ey*(x - okx) over the bbox occurs at one corner
+          const cx = ey >= 0 ? bb.maxX : bb.minX;
+          const cy = ex >= 0 ? bb.minY : bb.maxY;
+          if (ex * (cy - oky) - ey * (cx - okx) <= ek) { boxInside = false; break; }
+        }
+        if (boxInside) continue;
+        const ring = b.ring;
+        for (let r = 0, rlen = ring.length; r < rlen; r++) {
+          const p = ring[r], x = p.x, y = p.y;
+          let strictlyInside = true;
+          for (let k = 0; k < m; k++) {
+            if (edx[k] * (y - oy[k]) - edy[k] * (x - ox[k]) <= eps[k]) {
+              strictlyInside = false;
+              break;
+            }
+          }
+          if (!strictlyInside) kept.push(p);
+        }
+      }
+    }
+    kept.sort((a, b) => a.x - b.x || a.y - b.y);
+    return monotoneChainFromSorted(kept);
   }
   function ringArea(ring) {
     let twice = 0;
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i], b = ring[(i + 1) % ring.length];
+    const n = ring.length;
+    for (let i = 0; i < n; i++) {
+      const a = ring[i], b = ring[i + 1 === n ? 0 : i + 1];
       twice += a.x * b.y - b.x * a.y;
     }
     return Math.abs(twice) / 2;
@@ -439,28 +1120,40 @@
     return angleRad;
   }
   function rectCornersInFrame(rect, angleRad) {
+    const c = Math.cos(angleRad), s = Math.sin(angleRad);
+    const x0 = rect.minX, x1 = rect.maxX, y0 = rect.minY, y1 = rect.maxY;
     return [
-      fromOrientedFrame({ x: rect.minX, y: rect.minY }, angleRad),
-      fromOrientedFrame({ x: rect.maxX, y: rect.minY }, angleRad),
-      fromOrientedFrame({ x: rect.maxX, y: rect.maxY }, angleRad),
-      fromOrientedFrame({ x: rect.minX, y: rect.maxY }, angleRad),
+      { x: x0 * c - y0 * s, y: x0 * s + y0 * c },
+      { x: x1 * c - y0 * s, y: x1 * s + y0 * c },
+      { x: x1 * c - y1 * s, y: x1 * s + y1 * c },
+      { x: x0 * c - y1 * s, y: x0 * s + y1 * c },
     ];
   }
-  function minimumAreaRect(points) {
-    const hull = convexHull(points);
-    if (hull.length < 3) return null;
+  function minimumAreaRect(points, precomputedHull) {
+    const hull = precomputedHull || convexHull(points);
+    const hlen = hull.length;
+    if (hlen < 3) return null;
     let best = null;
-    for (let i = 0; i < hull.length; i++) {
-      const a = hull[i], b = hull[(i + 1) % hull.length];
+    for (let i = 0; i < hlen; i++) {
+      const a = hull[i], b = hull[i + 1 === hlen ? 0 : i + 1];
       const angleRad = normalizeRectAngle(Math.atan2(b.y - a.y, b.x - a.x));
-      const rect = bboxOfRing(hull.map((p) => toOrientedFrame(p, angleRad)));
-      const area = (rect.maxX - rect.minX) * (rect.maxY - rect.minY);
-      if (!best || area < best.area) best = { angleRad, rect, area, hull };
+      const c = Math.cos(angleRad), s = Math.sin(angleRad);
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (let k = 0; k < hlen; k++) {
+        const p = hull[k];
+        const rx = p.x * c + p.y * s, ry = -p.x * s + p.y * c;
+        if (rx < minX) minX = rx; if (rx > maxX) maxX = rx;
+        if (ry < minY) minY = ry; if (ry > maxY) maxY = ry;
+      }
+      const area = (maxX - minX) * (maxY - minY);
+      if (!best || area < best.area) {
+        best = { angleRad, rect: { minX, minY, maxX, maxY }, area, hull };
+      }
     }
     return best;
   }
-  function trapezoidAxis(points) {
-    const hull = convexHull(points);
+  function trapezoidAxis(points, precomputedHull) {
+    const hull = precomputedHull || convexHull(points);
     if (hull.length !== 4) return null;
     const edgeAngle = (index) => Math.atan2(
       hull[(index + 1) % 4].y - hull[index].y,
@@ -484,10 +1177,11 @@
   function deriveSquaring(points, options) {
     const opts = options || {};
     if (opts.reviewerAngleApplied) {
-      const rect = bboxOfRing(points);
+      const rect = opts.knownBBox ? { ...opts.knownBBox } : bboxOfRing(points);
       return { method: 'reviewer-angle', angleRad: 0, rect, rectangularity: null };
     }
-    const min = minimumAreaRect(points);
+    const hull = opts.hull || convexHull(points);
+    const min = minimumAreaRect(points, hull);
     const hullArea = min ? ringArea(min.hull) : 0;
     const rectangularity = min && min.area > 0 ? hullArea / min.area : 0;
     // High confidence only: a chamfered/irregular town must not acquire a favorable
@@ -495,12 +1189,20 @@
     if (min && rectangularity >= 0.94) {
       return { method: 'preserved-rectangle', angleRad: min.angleRad, rect: min.rect, rectangularity };
     }
-    const trapezoidAngle = trapezoidAxis(points);
+    const trapezoidAngle = trapezoidAxis(points, hull);
     if (trapezoidAngle != null) {
-      const rect = bboxOfRing(points.map((point) => toOrientedFrame(point, trapezoidAngle)));
-      return { method: 'trapezoid-extended', angleRad: trapezoidAngle, rect, rectangularity };
+      const c = Math.cos(trapezoidAngle), s = Math.sin(trapezoidAngle);
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (let k = 0; k < hull.length; k++) {
+        const p = hull[k];
+        const rx = p.x * c + p.y * s, ry = -p.x * s + p.y * c;
+        if (rx < minX) minX = rx; if (rx > maxX) maxX = rx;
+        if (ry < minY) minY = ry; if (ry > maxY) maxY = ry;
+      }
+      return { method: 'trapezoid-extended', angleRad: trapezoidAngle, rect: { minX, minY, maxX, maxY }, rectangularity };
     }
-    return { method: 'world-aligned', angleRad: 0, rect: bboxOfRing(points), rectangularity };
+    const rect = opts.knownBBox ? { ...opts.knownBBox } : (hull.length ? bboxOfRing(hull) : bboxOfRing(points));
+    return { method: 'world-aligned', angleRad: 0, rect, rectangularity };
   }
 
   // Beis-dirah size test (SA OC 398:6; SA HaRav 398:10): under 4 amos wide is not a
@@ -508,22 +1210,81 @@
   // direction (rotating calipers over the convex hull), so a narrow structure turned off
   // the compass is not mistaken for a wide one by its north-south/east-west box (spec rev. 18.2).
   function minimumWidth(ring) {
-    const hull = convexHull(ring || []);
-    if (hull.length < 3) return 0;
+    if (!ring || ring.length < 3) return 0;
+    const rn = ring.length;
+    let hull = null;
+    // Fast path: any strictly convex small polygon (common for 4-12 vertex Overture footprints)
+    // is already its own convex hull, avoiding sorting and allocations.
+    if (rn <= 12) {
+      let sign = 0, convex = true;
+      for (let i = 0; i < rn; i++) {
+        const p0 = ring[i];
+        const p1 = ring[i + 1 === rn ? 0 : i + 1];
+        const p2 = ring[i + 2 >= rn ? i + 2 - rn : i + 2];
+        const cr = (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x);
+        if (cr === 0) { convex = false; break; }
+        const s = cr > 0 ? 1 : -1;
+        if (sign === 0) sign = s;
+        else if (s !== sign) { convex = false; break; }
+      }
+      if (convex && sign !== 0) hull = ring;
+    }
+    if (!hull) hull = convexHull(ring);
+    const hlen = hull.length;
+    if (hlen < 3) return 0;
     let best = Infinity;
-    for (let i = 0; i < hull.length; i++) {
-      const a = hull[i], b = hull[(i + 1) % hull.length];
-      const len = Math.hypot(b.x - a.x, b.y - a.y);
+    for (let i = 0; i < hlen; i++) {
+      const a = hull[i], b = hull[i + 1 === hlen ? 0 : i + 1];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const len = Math.hypot(dx, dy);
       if (!len) continue;
-      const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+      const nx = -dy / len, ny = dx / len;
+      const ax = a.x, ay = a.y;
       let reach = 0;
-      for (const p of hull) reach = Math.max(reach, Math.abs((p.x - a.x) * nx + (p.y - a.y) * ny));
-      best = Math.min(best, reach);
+      for (let k = 0; k < hlen; k++) {
+        const p = hull[k];
+        const d = Math.abs((p.x - ax) * nx + (p.y - ay) * ny);
+        if (d > reach) reach = d;
+      }
+      if (reach < best) best = reach;
     }
     return best === Infinity ? 0 : best;
   }
   function belowMinDwellingSize(ring, amahM) {
-    return minimumWidth(ring) < 4 * amahM;
+    if (!ring || ring.length < 3) return true;
+    const thresh = 4 * amahM;
+    const n = ring.length;
+    let pMinX = ring[0], pMaxX = ring[0], pMinY = ring[0], pMaxY = ring[0];
+    for (let i = 1; i < n; i++) {
+      const p = ring[i];
+      if (p.x < pMinX.x) pMinX = p;
+      if (p.x > pMaxX.x) pMaxX = p;
+      if (p.y < pMinY.y) pMinY = p;
+      if (p.y > pMaxY.y) pMaxY = p;
+    }
+    // Exact fast-reject: minimumWidth(ring) <= min(bboxW, bboxH) always.
+    if (pMaxX.x - pMinX.x < thresh || pMaxY.y - pMinY.y < thresh) return true;
+    // Exact fast-accept: any inscribed triangle ABC <= Conv(ring) has
+    // minimumWidth(ring) >= minimumWidth(ABC) = 2 * Area(ABC) / maxEdge(ABC).
+    // Test triangles (pMinX, pMaxX, pMaxY) and (pMinX, pMaxX, pMinY) in squared arithmetic
+    // with a 1e-9 m safety margin so FP rounding can never falsely accept a boundary polygon.
+    const safeSq = (thresh + 1e-9) * (thresh + 1e-9);
+    const abx = pMaxX.x - pMinX.x, aby = pMaxX.y - pMinX.y;
+    const ab2 = abx * abx + aby * aby;
+    for (let k = 0; k < 2; k++) {
+      const c = k === 0 ? pMaxY : pMinY;
+      const acx = c.x - pMinX.x, acy = c.y - pMinX.y;
+      const twiceArea = abx * acy - aby * acx;
+      if (twiceArea === 0) continue;
+      const bcx = c.x - pMaxX.x, bcy = c.y - pMaxX.y;
+      let maxEdge2 = ab2;
+      const ac2 = acx * acx + acy * acy;
+      const bc2 = bcx * bcx + bcy * bcy;
+      if (ac2 > maxEdge2) maxEdge2 = ac2;
+      if (bc2 > maxEdge2) maxEdge2 = bc2;
+      if (twiceArea * twiceArea >= safeSq * maxEdge2) return false;
+    }
+    return minimumWidth(ring) < thresh;
   }
 
   function rectIntersection(a, b) {
@@ -594,59 +1355,342 @@
     sets[0]);
   }
 
-  // `gridFor(cluster)` returns a spatial index of that cluster's footprints only.
-  // Querying the smaller settlement against the target's own index avoids scanning
-  // every footprint in the district and checking target membership for each hit.
-  function clusterGapIndexed(cA, cB, buildings, upperBound, gridFor) {
-    if (bboxGap(cA.bbox, cB.bbox) > upperBound) return Infinity;
-    const source = cA.members.length <= cB.members.length ? cA : cB;
-    const target = source === cA ? cB : cA;
-    const targetGrid = gridFor(target);
-    let best = Infinity;
-    for (const i of source.members) {
-      const searchDistance = Math.min(best, upperBound);
-      for (const j of targetGrid.query(expandRect(buildings[i].bbox, searchDistance))) {
-        if (bboxGap(buildings[i].bbox, buildings[j].bbox) > searchDistance) continue;
-        const distance = ringDist(buildings[i].ring, buildings[j].ring);
-        if (distance < best) best = distance;
-        if (best === 0) return 0;
-      }
+  // ---------- Flat 2D BVH for exact dual-tree settlement distance queries ----------
+  // Replaces coarse 960m grid scans (which degrade to O(|A|*|B|) across rivers/corridors)
+  // with exact branch-and-bound distance queries that prune entire subtrees in microseconds.
+  const BVH_LEAF_MAX = 16;
+  function buildClusterBVH(cluster, buildings) {
+    const members = cluster.members;
+    const rawLen = members.length;
+    const rawIdx = new Int32Array(rawLen);
+    let m = 0;
+    for (let k = 0; k < rawLen; k++) {
+      const idx = members[k];
+      if (buildings[idx].included) rawIdx[m++] = idx;
     }
-    return best;
+    if (m === 0) return null;
+    const srcMinX = new Float64Array(m), srcMinY = new Float64Array(m);
+    const srcMaxX = new Float64Array(m), srcMaxY = new Float64Array(m);
+    const srcCx = new Float64Array(m), srcCy = new Float64Array(m);
+    const perm = new Int32Array(m);
+    for (let k = 0; k < m; k++) {
+      perm[k] = k;
+      const bb = buildings[rawIdx[k]].bbox;
+      srcMinX[k] = bb.minX; srcMinY[k] = bb.minY;
+      srcMaxX[k] = bb.maxX; srcMaxY[k] = bb.maxY;
+      srcCx[k] = (bb.minX + bb.maxX) * 0.5;
+      srcCy[k] = (bb.minY + bb.maxY) * 0.5;
+    }
+    let cap = Math.max(1, 2 * Math.ceil(m / Math.max(1, BVH_LEAF_MAX >> 1)) + 4);
+    let nodeMinX = new Float64Array(cap), nodeMinY = new Float64Array(cap);
+    let nodeMaxX = new Float64Array(cap), nodeMaxY = new Float64Array(cap);
+    let nodeLeft = new Int32Array(cap), nodeRight = new Int32Array(cap);
+    let nodeCount = 0;
+
+    function growNodes() {
+      cap *= 2;
+      const growF = (a) => { const n = new Float64Array(cap); n.set(a); return n; };
+      const growI = (a) => { const n = new Int32Array(cap); n.set(a); return n; };
+      nodeMinX = growF(nodeMinX); nodeMinY = growF(nodeMinY);
+      nodeMaxX = growF(nodeMaxX); nodeMaxY = growF(nodeMaxY);
+      nodeLeft = growI(nodeLeft); nodeRight = growI(nodeRight);
+    }
+
+    function build(start, end) {
+      if (nodeCount >= cap) growNodes();
+      const id = nodeCount++;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      let cx0 = Infinity, cy0 = Infinity, cx1 = -Infinity, cy1 = -Infinity;
+      for (let k = start; k < end; k++) {
+        const s = perm[k];
+        if (srcMinX[s] < x0) x0 = srcMinX[s]; if (srcMaxX[s] > x1) x1 = srcMaxX[s];
+        if (srcMinY[s] < y0) y0 = srcMinY[s]; if (srcMaxY[s] > y1) y1 = srcMaxY[s];
+        if (srcCx[s] < cx0) cx0 = srcCx[s]; if (srcCx[s] > cx1) cx1 = srcCx[s];
+        if (srcCy[s] < cy0) cy0 = srcCy[s]; if (srcCy[s] > cy1) cy1 = srcCy[s];
+      }
+      nodeMinX[id] = x0; nodeMinY[id] = y0; nodeMaxX[id] = x1; nodeMaxY[id] = y1;
+      const count = end - start;
+      if (count <= BVH_LEAF_MAX) {
+        nodeLeft[id] = -(start + 1);
+        nodeRight[id] = count;
+        return id;
+      }
+      const splitX = (cx1 - cx0) >= (cy1 - cy0);
+      const midVal = splitX ? (cx0 + cx1) * 0.5 : (cy0 + cy1) * 0.5;
+      const axis = splitX ? srcCx : srcCy;
+      let left = start, right = end - 1;
+      while (left <= right) {
+        while (left <= right && axis[perm[left]] < midVal) left++;
+        while (left <= right && axis[perm[right]] >= midVal) right--;
+        if (left < right) {
+          const t = perm[left]; perm[left] = perm[right]; perm[right] = t;
+          left++; right--;
+        }
+      }
+      let mid = left;
+      if (mid === start || mid === end) mid = start + (count >> 1);
+      const lChild = build(start, mid);
+      const rChild = build(mid, end);
+      nodeLeft[id] = lChild;
+      nodeRight[id] = rChild;
+      return id;
+    }
+
+    build(0, m);
+    // Pack leaf arrays in final tree order for sequential L1-cache scans
+    const order = new Int32Array(m);
+    const bMinX = new Float64Array(m), bMinY = new Float64Array(m);
+    const bMaxX = new Float64Array(m), bMaxY = new Float64Array(m);
+    const p0x = new Float64Array(m), p0y = new Float64Array(m);
+    for (let k = 0; k < m; k++) {
+      const s = perm[k];
+      const idx = rawIdx[s];
+      order[k] = idx;
+      bMinX[k] = srcMinX[s]; bMinY[k] = srcMinY[s];
+      bMaxX[k] = srcMaxX[s]; bMaxY[k] = srcMaxY[s];
+      const p0 = buildings[idx].ring[0];
+      p0x[k] = p0.x; p0y[k] = p0.y;
+    }
+    return {
+      order,
+      bMinX, bMinY, bMaxX, bMaxY, p0x, p0y,
+      nodeMinX, nodeMinY, nodeMaxX, nodeMaxY, nodeLeft, nodeRight,
+    };
   }
 
-  // Exact minimum gap without an unbounded cross-product scan. The bbox gap is a
-  // lower bound; start just above it and double until the indexed query finds the
-  // nearest pair. Each call is exact because every pair within the bound is tested.
-  function clusterGapExact(cA, cB, buildings, gridFor) {
-    const lower = bboxGap(cA.bbox, cB.bbox);
-    let bound = Math.max(lower + 1, 25);
-    for (let tries = 0; tries < 16; tries++) {
-      const gap = clusterGapIndexed(cA, cB, buildings, bound, gridFor);
-      if (gap <= bound) return gap;
-      bound *= 2;
+  function bvhNodeGapSq(a, na, b, nb) {
+    let dx = a.nodeMinX[na] - b.nodeMaxX[nb];
+    if (dx < 0) { const dx2 = b.nodeMinX[nb] - a.nodeMaxX[na]; dx = dx2 > 0 ? dx2 : 0; }
+    let dy = a.nodeMinY[na] - b.nodeMaxY[nb];
+    if (dy < 0) { const dy2 = b.nodeMinY[nb] - a.nodeMaxY[na]; dy = dy2 > 0 ? dy2 : 0; }
+    return dx * dx + dy * dy;
+  }
+
+  function bvhNodeMaxDistSq(a, na, b, nb) {
+    const dx1 = a.nodeMaxX[na] - b.nodeMinX[nb], dx2 = b.nodeMaxX[nb] - a.nodeMinX[na];
+    const mdx = dx1 > dx2 ? dx1 : dx2;
+    const dy1 = a.nodeMaxY[na] - b.nodeMinY[nb], dy2 = b.nodeMaxY[nb] - a.nodeMinY[na];
+    const mdy = dy1 > dy2 ? dy1 : dy2;
+    return mdx * mdx + mdy * mdy;
+  }
+
+  // Exact predicate: does any building in A lie within `threshold` of any building in B?
+  function bvhWithinDist(bvhA, bvhB, buildings, threshold) {
+    if (!bvhA || !bvhB) return false;
+    const threshMinus = Math.max(0, threshold - 1e-9);
+    const threshPlus = threshold + 1e-9;
+    const threshMinusSq = threshMinus * threshMinus;
+    const threshPlusSq = threshPlus * threshPlus;
+
+    const rootGapSq = bvhNodeGapSq(bvhA, 0, bvhB, 0);
+    if (rootGapSq > threshPlusSq) return false;
+    if (bvhNodeMaxDistSq(bvhA, 0, bvhB, 0) <= threshMinusSq) return true;
+
+    const stackA = [0], stackB = [0];
+    while (stackA.length) {
+      const na = stackA.pop(), nb = stackB.pop();
+      if (bvhNodeGapSq(bvhA, na, bvhB, nb) > threshPlusSq) continue;
+      if (bvhNodeMaxDistSq(bvhA, na, bvhB, nb) <= threshMinusSq) return true;
+      const la = bvhA.nodeLeft[na], lb = bvhB.nodeLeft[nb];
+      if (la < 0 && lb < 0) {
+        const sA = -(la + 1), eA = sA + bvhA.nodeRight[na];
+        const sB = -(lb + 1), eB = sB + bvhB.nodeRight[nb];
+        for (let ia = sA; ia < eA; ia++) {
+          const iMinX = bvhA.bMinX[ia], iMinY = bvhA.bMinY[ia];
+          const iMaxX = bvhA.bMaxX[ia], iMaxY = bvhA.bMaxY[ia];
+          const ix0 = bvhA.p0x[ia], iy0 = bvhA.p0y[ia];
+          const bi = buildings[bvhA.order[ia]];
+          for (let ib = sB; ib < eB; ib++) {
+            let dx = iMinX - bvhB.bMaxX[ib];
+            if (dx < 0) { const dx2 = bvhB.bMinX[ib] - iMaxX; dx = dx2 > 0 ? dx2 : 0; }
+            const dxSq = dx * dx;
+            if (dxSq > threshPlusSq) continue;
+            let dy = iMinY - bvhB.bMaxY[ib];
+            if (dy < 0) { const dy2 = bvhB.bMinY[ib] - iMaxY; dy = dy2 > 0 ? dy2 : 0; }
+            if (dxSq + dy * dy > threshPlusSq) continue;
+            const vx = ix0 - bvhB.p0x[ib], vy = iy0 - bvhB.p0y[ib];
+            if (vx * vx + vy * vy <= threshMinusSq) return true;
+            const bj = buildings[bvhB.order[ib]];
+            if (ringDistLeq(bi.ring, bj.ring, bi.bbox, bj.bbox, threshold, threshMinusSq, threshPlusSq)) return true;
+          }
+        }
+        continue;
+      }
+      // Split whichever node is internal and has larger extent
+      const spanA = la < 0 ? -1 : (bvhA.nodeMaxX[na] - bvhA.nodeMinX[na]) + (bvhA.nodeMaxY[na] - bvhA.nodeMinY[na]);
+      const spanB = lb < 0 ? -1 : (bvhB.nodeMaxX[nb] - bvhB.nodeMinX[nb]) + (bvhB.nodeMaxY[nb] - bvhB.nodeMinY[nb]);
+      if (spanA >= spanB) {
+        const c1 = la, c2 = bvhA.nodeRight[na];
+        const g1 = bvhNodeGapSq(bvhA, c1, bvhB, nb);
+        const g2 = bvhNodeGapSq(bvhA, c2, bvhB, nb);
+        // Push farther first so closer pops first
+        if (g1 <= g2) {
+          if (g2 <= threshPlusSq) { stackA.push(c2); stackB.push(nb); }
+          if (g1 <= threshPlusSq) { stackA.push(c1); stackB.push(nb); }
+        } else {
+          if (g1 <= threshPlusSq) { stackA.push(c1); stackB.push(nb); }
+          if (g2 <= threshPlusSq) { stackA.push(c2); stackB.push(nb); }
+        }
+      } else {
+        const c1 = lb, c2 = bvhB.nodeRight[nb];
+        const g1 = bvhNodeGapSq(bvhA, na, bvhB, c1);
+        const g2 = bvhNodeGapSq(bvhA, na, bvhB, c2);
+        if (g1 <= g2) {
+          if (g2 <= threshPlusSq) { stackA.push(na); stackB.push(c2); }
+          if (g1 <= threshPlusSq) { stackA.push(na); stackB.push(c1); }
+        } else {
+          if (g1 <= threshPlusSq) { stackA.push(na); stackB.push(c1); }
+          if (g2 <= threshPlusSq) { stackA.push(na); stackB.push(c2); }
+        }
+      }
     }
-    return Infinity;
+    return false;
+  }
+
+  // Exact minimum building-to-building distance between two clusters via best-first
+  // dual-tree branch-and-bound. Returns Infinity if > upperBound.
+  function bvhMinDist(bvhA, bvhB, buildings, upperBound) {
+    if (!bvhA || !bvhB) return Infinity;
+    const hasCap = upperBound < Infinity;
+    let bestSq = hasCap ? (upperBound + 1e-9) * (upperBound + 1e-9) : Infinity;
+    let bestExact = Infinity;
+    let bestI = -1, bestJ = -1;
+
+    const rootGap = bvhNodeGapSq(bvhA, 0, bvhB, 0);
+    if (rootGap > bestSq) return Infinity;
+
+    // Tiny binary min-heap on parallel arrays (distSq, nodeA, nodeB)
+    const hDist = [rootGap], hA = [0], hB = [0];
+    function heapPush(d, a, b) {
+      let i = hDist.length;
+      hDist.push(d); hA.push(a); hB.push(b);
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (hDist[p] <= d) break;
+        hDist[i] = hDist[p]; hA[i] = hA[p]; hB[i] = hB[p];
+        i = p;
+      }
+      hDist[i] = d; hA[i] = a; hB[i] = b;
+    }
+
+    while (hDist.length) {
+      const lb = hDist[0];
+      if (lb > bestSq) break;
+      const na = hA[0], nb = hB[0];
+      const lastD = hDist.pop(), lastA = hA.pop(), lastB = hB.pop();
+      const len = hDist.length;
+      if (len > 0) {
+        let i = 0;
+        while (true) {
+          let l = (i << 1) + 1, r = l + 1, sm = i;
+          if (l < len && hDist[l] < lastD) sm = l;
+          if (r < len && hDist[r] < (sm === i ? lastD : hDist[sm])) sm = r;
+          if (sm === i) break;
+          hDist[i] = hDist[sm]; hA[i] = hA[sm]; hB[i] = hB[sm];
+          i = sm;
+        }
+        hDist[i] = lastD; hA[i] = lastA; hB[i] = lastB;
+      }
+
+      const la = bvhA.nodeLeft[na], lbNode = bvhB.nodeLeft[nb];
+      if (la < 0 && lbNode < 0) {
+        const sA = -(la + 1), eA = sA + bvhA.nodeRight[na];
+        const sB = -(lbNode + 1), eB = sB + bvhB.nodeRight[nb];
+        for (let ia = sA; ia < eA; ia++) {
+          const iMinX = bvhA.bMinX[ia], iMinY = bvhA.bMinY[ia];
+          const iMaxX = bvhA.bMaxX[ia], iMaxY = bvhA.bMaxY[ia];
+          const idxI = bvhA.order[ia];
+          const bi = buildings[idxI];
+          for (let ib = sB; ib < eB; ib++) {
+            let dx = iMinX - bvhB.bMaxX[ib];
+            if (dx < 0) { const dx2 = bvhB.bMinX[ib] - iMaxX; dx = dx2 > 0 ? dx2 : 0; }
+            const dxSq = dx * dx;
+            if (dxSq > bestSq) continue;
+            let dy = iMinY - bvhB.bMaxY[ib];
+            if (dy < 0) { const dy2 = bvhB.bMinY[ib] - iMaxY; dy = dy2 > 0 ? dy2 : 0; }
+            if (dxSq + dy * dy > bestSq) continue;
+            const idxJ = bvhB.order[ib];
+            const bj = buildings[idxJ];
+            const overlap = iMinX <= bvhB.bMaxX[ib] && bvhB.bMinX[ib] <= iMaxX && iMinY <= bvhB.bMaxY[ib] && bvhB.bMinY[ib] <= iMaxY;
+            const d2 = ringDistSq(bi.ring, bj.ring, overlap, 0);
+            if (d2 < bestSq || (bestI < 0 && d2 <= bestSq)) {
+              const d = d2 === 0 ? 0 : Math.sqrt(d2);
+              if (d <= upperBound && d < bestExact) {
+                bestExact = d;
+                bestI = idxI;
+                bestJ = idxJ;
+                const capD = d + 1e-9;
+                bestSq = capD * capD;
+                if (d === 0) return 0;
+              }
+            }
+          }
+        }
+        continue;
+      }
+
+      const spanA = la < 0 ? -1 : (bvhA.nodeMaxX[na] - bvhA.nodeMinX[na]) + (bvhA.nodeMaxY[na] - bvhA.nodeMinY[na]);
+      const spanB = lbNode < 0 ? -1 : (bvhB.nodeMaxX[nb] - bvhB.nodeMinX[nb]) + (bvhB.nodeMaxY[nb] - bvhB.nodeMinY[nb]);
+      if (spanA >= spanB) {
+        const c1 = la, c2 = bvhA.nodeRight[na];
+        const g1 = bvhNodeGapSq(bvhA, c1, bvhB, nb);
+        const g2 = bvhNodeGapSq(bvhA, c2, bvhB, nb);
+        if (g1 <= bestSq) heapPush(g1, c1, nb);
+        if (g2 <= bestSq) heapPush(g2, c2, nb);
+      } else {
+        const c1 = lbNode, c2 = bvhB.nodeRight[nb];
+        const g1 = bvhNodeGapSq(bvhA, na, bvhB, c1);
+        const g2 = bvhNodeGapSq(bvhA, na, bvhB, c2);
+        if (g1 <= bestSq) heapPush(g1, na, c1);
+        if (g2 <= bestSq) heapPush(g2, na, c2);
+      }
+    }
+    return bestI < 0 ? Infinity : ringDist(buildings[bestI].ring, buildings[bestJ].ring);
   }
 
   // ---------- Stage 2: city-to-city 141 1/3 merge (SA 398:5; reviewed city status) ----------
-  function mergeCities(clusters, buildings, t2, minCityHouses) {
+  function mergeCities(clusters, buildings, t2, minCityHouses, bvhCache) {
     const notes = [];
     const qualifies = (cluster) => cluster.qualifiesAsCity == null
       ? cluster.members.length >= minCityHouses : cluster.qualifiesAsCity;
     const uf = UnionFind(clusters.length);
     const grid = GridIndex(Math.max(t2, 50));
-    const clusterGrids = new WeakMap();
-    const gridFor = (cluster) => {
-      let clusterGrid = clusterGrids.get(cluster);
-      if (!clusterGrid) {
-        clusterGrid = GridIndex(Math.max(t2, 25));
-        for (const index of cluster.members) if (buildings[index].included) clusterGrid.insert(index, buildings[index].bbox);
-        clusterGrids.set(cluster, clusterGrid);
+    const bvhs = bvhCache || new WeakMap();
+    const bvhFor = (cluster) => {
+      let bvh = bvhs.get(cluster);
+      if (bvh === undefined) {
+        bvh = buildClusterBVH(cluster, buildings);
+        bvhs.set(cluster, bvh);
       }
-      return clusterGrid;
+      return bvh;
     };
-    clusters.forEach((cluster, index) => { if (qualifies(cluster)) grid.insert(index, cluster.bbox); });
+    // Compositional exact minimum distance: dist(A union B, X) = min(dist(A, X), dist(B, X)),
+    // so merged clusters from previous rounds reuse their source BVHs without rebuilding.
+    const clusterMinDist = (cA, cB, upperBound) => {
+      if (bboxGap(cA.bbox, cB.bbox) > upperBound) return Infinity;
+      if (cA._sources || cB._sources) {
+        const listA = cA._sources || [cA];
+        const listB = cB._sources || [cB];
+        let best = Infinity;
+        for (let i = 0; i < listA.length; i++) {
+          const sa = listA[i];
+          const cap = best < upperBound ? best : upperBound;
+          if (bboxGap(sa.bbox, cB.bbox) > cap) continue;
+          for (let j = 0; j < listB.length; j++) {
+            const sb = listB[j];
+            const cap2 = best < upperBound ? best : upperBound;
+            if (bboxGap(sa.bbox, sb.bbox) > cap2) continue;
+            const d = clusterMinDist(sa, sb, cap2);
+            if (d < best) { best = d; if (best === 0) return 0; }
+          }
+        }
+        return best;
+      }
+      return bvhMinDist(bvhFor(cA), bvhFor(cB), buildings, upperBound);
+    };
+    for (let index = 0; index < clusters.length; index++) {
+      if (qualifies(clusters[index])) grid.insert(index, clusters[index].bbox);
+    }
 
     // A merge never creates a new shorter building-to-building gap: the distance from
     // (A union B) to C is min(distance(A,C), distance(B,C)). Therefore the halachic
@@ -656,9 +1700,10 @@
       if (!qualifies(clusters[a])) continue;
       for (const b of grid.query(expandRect(clusters[a].bbox, t2))) {
         if (b <= a || !qualifies(clusters[b])) continue;
+        if (uf.find(a) === uf.find(b)) continue;
         if (bboxGap(clusters[a].bbox, clusters[b].bbox) > t2) continue;
-        const gap = clusterGapIndexed(clusters[a], clusters[b], buildings, t2, gridFor);
-        if (gap <= t2 && uf.find(a) !== uf.find(b)) {
+        const gap = clusterMinDist(clusters[a], clusters[b], t2);
+        if (gap <= t2) {
           uf.union(a, b);
           notes.push({ type: 'city-merge', gapM: gap });
         }
@@ -666,11 +1711,13 @@
     }
 
     const groups = new Map();
-    clusters.forEach((cluster, index) => {
+    for (let index = 0; index < clusters.length; index++) {
+      const cluster = clusters[index];
       const root = qualifies(cluster) ? uf.find(index) : index;
-      if (!groups.has(root)) groups.set(root, []);
-      groups.get(root).push(cluster);
-    });
+      let grp = groups.get(root);
+      if (!grp) { grp = []; groups.set(root, grp); }
+      grp.push(cluster);
+    }
     const mergedClusters = [...groups.values()].map((group) => {
       if (group.length === 1) return group[0];
       const members = group.flatMap((cluster) => cluster.members);
@@ -683,6 +1730,7 @@
         qualifiesAsCity: true,
         qualificationSource: 'merged-qualified-cities',
         componentKeys,
+        _sources: group,
       };
     });
     clusters.splice(0, clusters.length, ...mergedClusters);
@@ -704,144 +1752,204 @@
     const t2 = AMOS.JOIN2 * settings.amahM;
     const techum = AMOS.TECHUM * settings.amahM;
     const warnings = [];
-    // "Is B within 2000 amos of X?" only needs one footprint pair within 2000 amos, not
-    // the minimum gap. Each settlement gets its own small spatial index, so a query
-    // touches that settlement's nearby footprints instead of every footprint in the area.
-    // Answers are symmetric and the cluster objects of untouched settlements persist
-    // across passes, so each pair is decided once per calculation.
-    const cache = gapCache || { within: new WeakMap(), grids: new WeakMap(), hulls: new WeakMap() };
+    const cache = gapCache || { within: new WeakMap(), exact: new WeakMap(), bvhs: new WeakMap(), hulls: new WeakMap(), flatHulls: new WeakMap() };
+    if (!cache.bvhs) cache.bvhs = new WeakMap();
+    if (!cache.exact) cache.exact = new WeakMap();
     if (!cache.hulls) cache.hulls = new WeakMap();
-    const clusterGrid = (cluster) => {
-      let grid = cache.grids.get(cluster);
-      if (!grid) {
-        grid = GridIndex(Math.max(techum, 100));
-        for (const i of cluster.members) grid.insert(i, buildings[i].bbox);
-        cache.grids.set(cluster, grid);
+    if (!cache.flatHulls) cache.flatHulls = new WeakMap();
+    const clusterBVH = (cluster) => {
+      let bvh = cache.bvhs.get(cluster);
+      if (bvh === undefined) {
+        bvh = buildClusterBVH(cluster, buildings);
+        cache.bvhs.set(cluster, bvh);
       }
-      return grid;
+      return bvh;
     };
-    const withinTechum = (X, Y) => {
-      if (bboxGap(X.bbox, Y.bbox) > techum) return false;
-      const source = X.members.length <= Y.members.length ? X : Y;
-      const target = source === X ? Y : X, targetGrid = clusterGrid(target);
-      for (const i of source.members) {
-        const box = buildings[i].bbox;
-        if (bboxGap(box, target.bbox) > techum) continue;
-        for (const j of targetGrid.query(expandRect(box, techum))) {
-          if (bboxGap(box, buildings[j].bbox) > techum) continue;
-          if (ringDist(buildings[i].ring, buildings[j].ring) <= techum) return true;
+    const exactGap = (A, B) => {
+      let row = cache.exact.get(A);
+      if (!row) { row = new Map(); cache.exact.set(A, row); }
+      const hit = row.get(B);
+      if (hit !== undefined) return hit;
+      let d;
+      if (A._sources || B._sources) {
+        // Compositional exact gap: dist(union A_i, union B_j) = min dist(A_i, B_j)
+        // Reuses cached source BVHs and pairwise gaps without ever rebuilding giant merged BVHs.
+        const listA = A._sources || [A];
+        const listB = B._sources || [B];
+        let best = Infinity;
+        for (let i = 0; i < listA.length; i++) {
+          const sa = listA[i];
+          if (bboxGap(sa.bbox, B.bbox) >= best) continue;
+          for (let j = 0; j < listB.length; j++) {
+            const sb = listB[j];
+            if (bboxGap(sa.bbox, sb.bbox) >= best) continue;
+            const g = exactGap(sa, sb);
+            if (g < best) { best = g; if (best === 0) break; }
+          }
+          if (best === 0) break;
         }
+        d = best;
+      } else {
+        d = bvhMinDist(clusterBVH(A), clusterBVH(B), buildings, Infinity);
       }
-      return false;
+      row.set(B, d);
+      let back = cache.exact.get(B);
+      if (!back) { back = new Map(); cache.exact.set(B, back); }
+      back.set(A, d);
+      return d;
     };
     const isNear = (A, B) => {
       let row = cache.within.get(A);
       if (!row) { row = new Map(); cache.within.set(A, row); }
-      if (row.has(B)) return row.get(B);
-      const near = withinTechum(A, B);
+      const hit = row.get(B);
+      if (hit !== undefined) return hit;
+      let near = false;
+      if (bboxGap(A.bbox, B.bbox) <= techum) {
+        if (A._sources || B._sources) {
+          // Compositional exactness: near(union A_i, union B_j) <=> exists (i, j) near(A_i, B_j)
+          const listA = A._sources || [A];
+          const listB = B._sources || [B];
+          outer: for (let i = 0; i < listA.length; i++) {
+            const sa = listA[i];
+            if (bboxGap(sa.bbox, B.bbox) > techum) continue;
+            for (let j = 0; j < listB.length; j++) {
+              const sb = listB[j];
+              if (bboxGap(sa.bbox, sb.bbox) > techum) continue;
+              if (isNear(sa, sb)) { near = true; break outer; }
+            }
+          }
+        } else {
+          near = bvhWithinDist(clusterBVH(A), clusterBVH(B), buildings, techum);
+        }
+      }
       row.set(B, near);
       let back = cache.within.get(B);
       if (!back) { back = new Map(); cache.within.set(B, back); }
       back.set(A, near);
       return near;
     };
+    const getClusterHullLocal = (cluster) => {
+      let hull = cache.hulls.get(cluster);
+      if (!hull) {
+        if (cluster._sources) {
+          // Conv(union G_i) === Conv(union Conv(G_i))
+          const pts = [];
+          for (let i = 0; i < cluster._sources.length; i++) {
+            const h = getClusterHullLocal(cluster._sources[i]);
+            for (let k = 0; k < h.length; k++) pts.push(h[k]);
+          }
+          hull = convexHull(pts);
+        } else {
+          hull = convexHullFromCluster(cluster, buildings);
+        }
+        cache.hulls.set(cluster, hull);
+      }
+      return hull;
+    };
+    const clusterFlatHull = (cluster) => {
+      let fh = cache.flatHulls.get(cluster);
+      if (!fh) {
+        const hull = getClusterHullLocal(cluster);
+        const n = hull.length;
+        const hx = new Float64Array(n), hy = new Float64Array(n);
+        for (let k = 0; k < n; k++) { hx[k] = hull[k].x; hy[k] = hull[k].y; }
+        fh = { n, hx, hy };
+        cache.flatHulls.set(cluster, fh);
+      }
+      return fh;
+    };
     const byKey = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
     let acted = true;
     while (acted) {
       acted = false;
-      // Rounds are counted across the whole calculation (the cache persists between the
-      // fixed-point passes). A join made in a later round rests on earlier joins, which a
-      // partly loaded neighbour can change (dataFrontier rule 2).
       cache.round = (cache.round || 0) + 1;
-      // Only bona-fide cities can participate. Iterating every isolated footprint made
-      // this O(all clusters^3), freezing dense-city pages even though almost all of
-      // those clusters could never satisfy the rule.
-      const candidates = clusters.map((cl, i) => ({ cl, i })).filter(({ cl }) =>
-        cl.qualifiesAsCity == null
-          ? cl.members.length >= settings.minCityHouses
-          : cl.qualifiesAsCity);
+      const candidates = [];
+      for (let i = 0; i < clusters.length; i++) {
+        const cl = clusters[i];
+        const q = cl.qualifiesAsCity == null ? cl.members.length >= settings.minCityHouses : cl.qualifiesAsCity;
+        if (q) candidates.push({ cl, i });
+      }
       if (candidates.length < 3) break;
       const cityGrid = GridIndex(Math.max(techum, 100));
-      candidates.forEach(({ cl, i }) => cityGrid.insert(i, cl.bbox));
-      const outerSupports = new Map(); // "a,c" -> outer support intervals on the a->c axis
-      const clusterHull = (cluster) => {
-        let hull = cache.hulls.get(cluster);
-        if (!hull) {
-          const points = [];
-          for (const i of cluster.members) for (const p of buildings[i].ring) points.push(p);
-          hull = convexHull(points);
-          cache.hulls.set(cluster, hull);
-        }
-        return hull;
-      };
-      // A polygon's projection extremes are attained on its convex hull, so the
-      // hull gives the same support interval without walking every footprint.
-      const support = (cluster, nx, ny) => {
-        let min = Infinity, max = -Infinity;
-        for (const p of clusterHull(cluster)) {
-          const projected = p.x * nx + p.y * ny;
-          min = Math.min(min, projected); max = Math.max(max, projected);
-        }
-        return { min, max, width: max - min };
-      };
+      for (let k = 0; k < candidates.length; k++) cityGrid.insert(candidates[k].i, candidates[k].cl.bbox);
+      const outerSupports = new Map(); // numeric key (a * nClusters + c) -> { aMax, cMin }
+      const nClusters = clusters.length;
       const found = [];
-      for (const { i: b } of candidates) {
+      for (let bi = 0; bi < candidates.length; bi++) {
+        const b = candidates[bi].i, B = candidates[bi].cl;
         const nearby = [];
-        for (const i of cityGrid.query(expandRect(clusters[b].bbox, techum))) {
+        for (const i of cityGrid.query(expandRect(B.bbox, techum))) {
           if (i === b) continue;
-          if (isNear(clusters[i], clusters[b])) nearby.push(i);
+          if (isNear(clusters[i], B)) nearby.push(i);
         }
+        if (nearby.length < 2) continue;
         // The outer pair is oriented by stable cluster key, never by input position.
         nearby.sort((x, y) => byKey(clusters[x].key, clusters[y].key) || x - y);
-        const B = clusters[b];
         const bDiag = Math.hypot(B.bbox.maxX - B.bbox.minX, B.bbox.maxY - B.bbox.minY);
-        // A valid placement needs outerGap = leftGap + B's projected width + rightGap
-        // <= 2 * t2 + that width, and B's width on any axis is <= its bbox diagonal. The
-        // slack only absorbs floating-point rounding; it never excludes a valid triple.
         const outerGapLimit = 2 * t2 + bDiag + 1e-6;
+        let bFH = null;
         for (let ai = 0; ai < nearby.length; ai++) {
           const a = nearby[ai], A = clusters[a];
-          const acx = (A.bbox.minX + A.bbox.maxX) / 2, acy = (A.bbox.minY + A.bbox.maxY) / 2;
-          const ahw = (A.bbox.maxX - A.bbox.minX) / 2, ahh = (A.bbox.maxY - A.bbox.minY) / 2;
+          const acx = (A.bbox.minX + A.bbox.maxX) * 0.5, acy = (A.bbox.minY + A.bbox.maxY) * 0.5;
+          const ahw = (A.bbox.maxX - A.bbox.minX) * 0.5, ahh = (A.bbox.maxY - A.bbox.minY) * 0.5;
           for (let ci = ai + 1; ci < nearby.length; ci++) {
             const c = nearby[ci], C = clusters[c];
-            // Canonical lowering axis for irregular mapped villages: line through the
-            // centers of the two outer physical bounding boxes.  The sources give the
-            // lowering construction but not a competing numeric center for real polygons,
-            // so the axis and all support intervals are retained in the audit warning.
-            const ccx = (C.bbox.minX + C.bbox.maxX) / 2, ccy = (C.bbox.minY + C.bbox.maxY) / 2;
+            const ccx = (C.bbox.minX + C.bbox.maxX) * 0.5, ccy = (C.bbox.minY + C.bbox.maxY) * 0.5;
             const ux = ccx - acx, uy = ccy - acy;
             const ulen = Math.hypot(ux, uy) || 1;
             const nx = ux / ulen, ny = uy / ulen;
-            // Exact pruning: each support interval lies inside its bbox's projection.
-            const chw = (C.bbox.maxX - C.bbox.minX) / 2, chh = (C.bbox.maxY - C.bbox.minY) / 2;
-            const outerGapLowerBound = (ccx * nx + ccy * ny - (chw * Math.abs(nx) + chh * Math.abs(ny))) -
-              (acx * nx + acy * ny + (ahw * Math.abs(nx) + ahh * Math.abs(ny)));
+            const anx = nx < 0 ? -nx : nx, any = ny < 0 ? -ny : ny;
+            const chw = (C.bbox.maxX - C.bbox.minX) * 0.5, chh = (C.bbox.maxY - C.bbox.minY) * 0.5;
+            const outerGapLowerBound = (ccx * nx + ccy * ny - (chw * anx + chh * any)) -
+              (acx * nx + acy * ny + (ahw * anx + ahh * any));
             if (outerGapLowerBound > outerGapLimit) continue;
-            const pairKey = a + ',' + c;
+            const pairKey = a * nClusters + c;
             let outer = outerSupports.get(pairKey);
             if (!outer) {
-              outer = { aSupport: support(A, nx, ny), cSupport: support(C, nx, ny) };
+              const aFH = clusterFlatHull(A);
+              let aMax = -Infinity;
+              for (let k = 0; k < aFH.n; k++) {
+                const pr = aFH.hx[k] * nx + aFH.hy[k] * ny;
+                if (pr > aMax) aMax = pr;
+              }
+              const cFH = clusterFlatHull(C);
+              let cMin = Infinity;
+              for (let k = 0; k < cFH.n; k++) {
+                const pr = cFH.hx[k] * nx + cFH.hy[k] * ny;
+                if (pr < cMin) cMin = pr;
+              }
+              outer = { aMax, cMin };
               outerSupports.set(pairKey, outer);
             }
-            const { aSupport, cSupport } = outer;
-            const outerGap = cSupport.min - aSupport.max;
+            const aMax = outer.aMax, cMin = outer.cMin;
+            const outerGap = cMin - aMax;
             if (outerGap < 0 || outerGap > outerGapLimit) continue;
-            const bSupport = support(B, nx, ny);
-            const leftGap = bSupport.min - aSupport.max;
-            const rightGap = cSupport.min - bSupport.max;
-            if (bSupport.width <= outerGap &&
+            if (!bFH) bFH = clusterFlatHull(B);
+            let bMin = Infinity, bMax = -Infinity;
+            for (let k = 0; k < bFH.n; k++) {
+              const pr = bFH.hx[k] * nx + bFH.hy[k] * ny;
+              if (pr < bMin) bMin = pr;
+              if (pr > bMax) bMax = pr;
+            }
+            const bWidth = bMax - bMin;
+            const leftGap = bMin - aMax;
+            const rightGap = cMin - bMax;
+            if (bWidth <= outerGap &&
                 leftGap >= 0 && rightGap >= 0 && leftGap <= t2 && rightGap <= t2) {
-              found.push({ a, b, c, nx, ny, outerGap, middleWidth: bSupport.width, leftGap, rightGap });
+              found.push({ a, b, c, nx, ny, outerGap, middleWidth: bWidth, leftGap, rightGap });
             }
           }
         }
       }
       if (!found.length) break;
-      const tripleKey = (t) => [clusters[t.b].key, clusters[t.a].key, clusters[t.c].key].join('|');
-      found.sort((x, y) => byKey(tripleKey(x), tripleKey(y)));
+      for (let fi = 0; fi < found.length; fi++) {
+        const t = found[fi];
+        t._sortKey = clusters[t.b].key + '|' + clusters[t.a].key + '|' + clusters[t.c].key;
+      }
+      found.sort((x, y) => byKey(x._sortKey, y._sortKey));
       const uf = UnionFind(clusters.length);
-      for (const t of found) {
+      for (let fi = 0; fi < found.length; fi++) {
+        const t = found[fi];
         const A = clusters[t.a], B = clusters[t.b], C = clusters[t.c];
         uf.union(t.a, t.b); uf.union(t.b, t.c);
         warnings.push({
@@ -852,21 +1960,22 @@
           outerComponentKeys: [A.componentKeys, C.componentKeys].map((keys) => [...keys]),
           axis: { x: t.nx, y: t.ny },
           actualMiddleGapsM: {
-            toFirstOuter: clusterGapExact(A, B, buildings, clusterGrid),
-            toSecondOuter: clusterGapExact(B, C, buildings, clusterGrid),
+            toFirstOuter: exactGap(A, B),
+            toSecondOuter: exactGap(B, C),
           },
           projectedPlacementM: {
             outerGap: t.outerGap, middleWidth: t.middleWidth, leftGap: t.leftGap, rightGap: t.rightGap,
-            outerDistance: clusterGapExact(A, C, buildings, clusterGrid),
+            outerDistance: exactGap(A, C),
           },
         });
       }
       const groups = new Map();
-      clusters.forEach((cluster, index) => {
+      for (let index = 0; index < clusters.length; index++) {
         const root = uf.find(index);
-        if (!groups.has(root)) groups.set(root, []);
-        groups.get(root).push(cluster);
-      });
+        let grp = groups.get(root);
+        if (!grp) { grp = []; groups.set(root, grp); }
+        grp.push(clusters[index]);
+      }
       const untouched = [], merged = [];
       for (const group of groups.values()) {
         if (group.length === 1) { untouched.push(group[0]); continue; }
@@ -881,6 +1990,7 @@
           qualifiesAsCity: true,
           qualificationSource: 'three-villages',
           componentKeys,
+          _sources: group,
         });
       }
       merged.sort((x, y) => byKey(x.key, y.key));
@@ -898,21 +2008,25 @@
   // span, so the city edge follows the outermost houses there.
   function pocketMask(cells, nx, cw, ch, rect, buildingBoxes, join) {
     const rows = new Map();
-    for (const cell of cells) {
+    for (let ci = 0; ci < cells.length; ci++) {
+      const cell = cells[ci];
       const cx = cell % nx, cy = (cell / nx) | 0;
-      if (!rows.has(cy)) rows.set(cy, []);
-      rows.get(cy).push(cx);
+      let row = rows.get(cy);
+      if (!row) { row = []; rows.set(cy, row); }
+      row.push(cx);
     }
     const rects = [];
     let open = new Map();
     for (const cy of [...rows.keys()].sort((a, b) => a - b)) {
       const xs = rows.get(cy).sort((a, b) => a - b), runs = [];
-      for (const x of xs) {
+      for (let k = 0; k < xs.length; k++) {
+        const x = xs[k];
         const last = runs[runs.length - 1];
         if (last && x === last[1] + 1) last[1] = x; else runs.push([x, x]);
       }
       const next = new Map();
-      for (const [x0, x1] of runs) {
+      for (let k = 0; k < runs.length; k++) {
+        const x0 = runs[k][0], x1 = runs[k][1];
         const key = `${x0}:${x1}`, prev = open.get(key);
         if (prev && prev.maxCY === cy - 1) { prev.maxCY = cy; next.set(key, prev); open.delete(key); }
         else next.set(key, { x0, x1, minCY: cy, maxCY: cy });
@@ -920,37 +2034,228 @@
       for (const done of open.values()) rects.push(done);
       open = next;
     }
-    rects.push(...open.values());
+    for (const done of open.values()) rects.push(done);
     const reach = join + Math.max(cw, ch);
-    const overlapsSpan = (aMin, aMax, bMin, bMax) => aMin < bMax && bMin < aMax;
-    return rects.map(({ x0, x1, minCY, maxCY }) => {
-      const r = {
+    const outRects = new Array(rects.length);
+    for (let k = 0; k < rects.length; k++) {
+      const { x0, x1, minCY, maxCY } = rects[k];
+      outRects[k] = {
         minX: rect.minX + x0 * cw, maxX: rect.minX + (x1 + 1) * cw,
         minY: rect.minY + minCY * ch, maxY: rect.minY + (maxCY + 1) * ch,
       };
-      // Grow one side at a time, each band spanning the sides already grown, so a
-      // grown corner can never cover a building.
+    }
+    const isFlat = !Array.isArray(buildingBoxes);
+    const nBoxes = buildingBoxes.length;
+    if (nBoxes > 64 && outRects.length >= 2) {
+      // Flat CSR grid over the city rect so each side growth only inspects buildings
+      // in the narrow strip [side - reach, side] rather than scanning all city buildings.
+      const gnx = nx;
+      const gny = Math.max(1, Math.round((rect.maxY - rect.minY) / ch));
+      const invCW = 1 / cw, invCH = 1 / ch;
+      const rMinX = rect.minX, rMinY = rect.minY;
+      const totalC = gnx * gny;
+      const counts = new Int32Array(totalC);
+      let bMinX, bMinY, bMaxX, bMaxY;
+      if (isFlat) {
+        bMinX = buildingBoxes.minX; bMinY = buildingBoxes.minY;
+        bMaxX = buildingBoxes.maxX; bMaxY = buildingBoxes.maxY;
+      } else {
+        bMinX = new Float64Array(nBoxes); bMinY = new Float64Array(nBoxes);
+        bMaxX = new Float64Array(nBoxes); bMaxY = new Float64Array(nBoxes);
+        for (let i = 0; i < nBoxes; i++) {
+          const b = buildingBoxes[i];
+          bMinX[i] = b.minX; bMinY[i] = b.minY; bMaxX[i] = b.maxX; bMaxY[i] = b.maxY;
+        }
+      }
+      let totalEnt = 0;
+      for (let i = 0; i < nBoxes; i++) {
+        let x0 = Math.floor((bMinX[i] - rMinX) * invCW);
+        let x1 = Math.floor((bMaxX[i] - rMinX) * invCW);
+        let y0 = Math.floor((bMinY[i] - rMinY) * invCH);
+        let y1 = Math.floor((bMaxY[i] - rMinY) * invCH);
+        if (x0 < 0) x0 = 0; if (x1 >= gnx) x1 = gnx - 1;
+        if (y0 < 0) y0 = 0; if (y1 >= gny) y1 = gny - 1;
+        for (let cy = y0; cy <= y1; cy++) {
+          const row = cy * gnx;
+          for (let cx = x0; cx <= x1; cx++) { counts[row + cx]++; totalEnt++; }
+        }
+      }
+      const offsets = new Int32Array(totalC + 1);
+      for (let c = 0; c < totalC; c++) offsets[c + 1] = offsets[c] + counts[c];
+      const cur = offsets.subarray(0, totalC).slice();
+      const items = new Int32Array(totalEnt);
+      for (let i = 0; i < nBoxes; i++) {
+        let x0 = Math.floor((bMinX[i] - rMinX) * invCW);
+        let x1 = Math.floor((bMaxX[i] - rMinX) * invCW);
+        let y0 = Math.floor((bMinY[i] - rMinY) * invCH);
+        let y1 = Math.floor((bMaxY[i] - rMinY) * invCH);
+        if (x0 < 0) x0 = 0; if (x1 >= gnx) x1 = gnx - 1;
+        if (y0 < 0) y0 = 0; if (y1 >= gny) y1 = gny - 1;
+        for (let cy = y0; cy <= y1; cy++) {
+          const row = cy * gnx;
+          for (let cx = x0; cx <= x1; cx++) items[cur[row + cx]++] = i;
+        }
+      }
+      if (isFlat) {
+      const fMinX = buildingBoxes.minX, fMinY = buildingBoxes.minY;
+      const fMaxX = buildingBoxes.maxX, fMaxY = buildingBoxes.maxY;
+      for (let k = 0; k < outRects.length; k++) {
+        const r = outRects[k];
+        let edge = Math.max(rect.minX, r.minX - reach);
+        for (let i = 0; i < nBoxes; i++) {
+          if (fMaxX[i] <= r.minX && fMinY[i] < r.maxY && r.minY < fMaxY[i] && fMaxX[i] > edge) edge = fMaxX[i];
+        }
+        r.minX = edge;
+        edge = Math.min(rect.maxX, r.maxX + reach);
+        for (let i = 0; i < nBoxes; i++) {
+          if (fMinX[i] >= r.maxX && fMinY[i] < r.maxY && r.minY < fMaxY[i] && fMinX[i] < edge) edge = fMinX[i];
+        }
+        r.maxX = edge;
+        edge = Math.max(rect.minY, r.minY - reach);
+        for (let i = 0; i < nBoxes; i++) {
+          if (fMaxY[i] <= r.minY && fMinX[i] < r.maxX && r.minX < fMaxX[i] && fMaxY[i] > edge) edge = fMaxY[i];
+        }
+        r.minY = edge;
+        edge = Math.min(rect.maxY, r.maxY + reach);
+        for (let i = 0; i < nBoxes; i++) {
+          if (fMinY[i] >= r.maxY && fMinX[i] < r.maxX && r.minX < fMaxX[i] && fMinY[i] < edge) edge = fMinY[i];
+        }
+        r.maxY = edge;
+      }
+      return outRects;
+    }
+    for (let k = 0; k < outRects.length; k++) {
+        const r = outRects[k];
+        // Left growth: [max(rect.minX, r.minX - reach), r.minX] x [r.minY, r.maxY]
+        let edge = Math.max(rect.minX, r.minX - reach);
+        let gx0 = Math.floor((edge - rMinX) * invCW), gx1 = Math.floor((r.minX - rMinX) * invCW);
+        let gy0 = Math.floor((r.minY - rMinY) * invCH), gy1 = Math.floor((r.maxY - rMinY) * invCH);
+        if (gx0 < 0) gx0 = 0; if (gx1 >= gnx) gx1 = gnx - 1;
+        if (gy0 < 0) gy0 = 0; if (gy1 >= gny) gy1 = gny - 1;
+        for (let cy = gy0; cy <= gy1; cy++) {
+          const row = cy * gnx;
+          for (let cx = gx0; cx <= gx1; cx++) {
+            const c = row + cx;
+            for (let p = offsets[c], pe = offsets[c + 1]; p < pe; p++) {
+              const i = items[p];
+              if (bMaxX[i] <= r.minX && bMinY[i] < r.maxY && r.minY < bMaxY[i] && bMaxX[i] > edge) edge = bMaxX[i];
+            }
+          }
+        }
+        r.minX = edge;
+        // Right growth: [r.maxX, min(rect.maxX, r.maxX + reach)] x [r.minY, r.maxY]
+        edge = Math.min(rect.maxX, r.maxX + reach);
+        gx0 = Math.floor((r.maxX - rMinX) * invCW); gx1 = Math.floor((edge - rMinX) * invCW);
+        if (gx0 < 0) gx0 = 0; if (gx1 >= gnx) gx1 = gnx - 1;
+        for (let cy = gy0; cy <= gy1; cy++) {
+          const row = cy * gnx;
+          for (let cx = gx0; cx <= gx1; cx++) {
+            const c = row + cx;
+            for (let p = offsets[c], pe = offsets[c + 1]; p < pe; p++) {
+              const i = items[p];
+              if (bMinX[i] >= r.maxX && bMinY[i] < r.maxY && r.minY < bMaxY[i] && bMinX[i] < edge) edge = bMinX[i];
+            }
+          }
+        }
+        r.maxX = edge;
+        // Bottom growth: [r.minX, r.maxX] x [max(rect.minY, r.minY - reach), r.minY]
+        edge = Math.max(rect.minY, r.minY - reach);
+        gx0 = Math.floor((r.minX - rMinX) * invCW); gx1 = Math.floor((r.maxX - rMinX) * invCW);
+        gy0 = Math.floor((edge - rMinY) * invCH); gy1 = Math.floor((r.minY - rMinY) * invCH);
+        if (gx0 < 0) gx0 = 0; if (gx1 >= gnx) gx1 = gnx - 1;
+        if (gy0 < 0) gy0 = 0; if (gy1 >= gny) gy1 = gny - 1;
+        for (let cy = gy0; cy <= gy1; cy++) {
+          const row = cy * gnx;
+          for (let cx = gx0; cx <= gx1; cx++) {
+            const c = row + cx;
+            for (let p = offsets[c], pe = offsets[c + 1]; p < pe; p++) {
+              const i = items[p];
+              if (bMaxY[i] <= r.minY && bMinX[i] < r.maxX && r.minX < bMaxX[i] && bMaxY[i] > edge) edge = bMaxY[i];
+            }
+          }
+        }
+        r.minY = edge;
+        // Top growth: [r.minX, r.maxX] x [r.maxY, min(rect.maxY, r.maxY + reach)]
+        edge = Math.min(rect.maxY, r.maxY + reach);
+        gy0 = Math.floor((r.maxY - rMinY) * invCH); gy1 = Math.floor((edge - rMinY) * invCH);
+        if (gy0 < 0) gy0 = 0; if (gy1 >= gny) gy1 = gny - 1;
+        for (let cy = gy0; cy <= gy1; cy++) {
+          const row = cy * gnx;
+          for (let cx = gx0; cx <= gx1; cx++) {
+            const c = row + cx;
+            for (let p = offsets[c], pe = offsets[c + 1]; p < pe; p++) {
+              const i = items[p];
+              if (bMinY[i] >= r.maxY && bMinX[i] < r.maxX && r.minX < bMaxX[i] && bMinY[i] < edge) edge = bMinY[i];
+            }
+          }
+        }
+        r.maxY = edge;
+      }
+      return outRects;
+    }
+    if (isFlat) {
+      const fMinX = buildingBoxes.minX, fMinY = buildingBoxes.minY;
+      const fMaxX = buildingBoxes.maxX, fMaxY = buildingBoxes.maxY;
+      for (let k = 0; k < outRects.length; k++) {
+        const r = outRects[k];
+        let edge = Math.max(rect.minX, r.minX - reach);
+        for (let i = 0; i < nBoxes; i++) {
+          if (fMaxX[i] <= r.minX && fMinY[i] < r.maxY && r.minY < fMaxY[i] && fMaxX[i] > edge) edge = fMaxX[i];
+        }
+        r.minX = edge;
+        edge = Math.min(rect.maxX, r.maxX + reach);
+        for (let i = 0; i < nBoxes; i++) {
+          if (fMinX[i] >= r.maxX && fMinY[i] < r.maxY && r.minY < fMaxY[i] && fMinX[i] < edge) edge = fMinX[i];
+        }
+        r.maxX = edge;
+        edge = Math.max(rect.minY, r.minY - reach);
+        for (let i = 0; i < nBoxes; i++) {
+          if (fMaxY[i] <= r.minY && fMinX[i] < r.maxX && r.minX < fMaxX[i] && fMaxY[i] > edge) edge = fMaxY[i];
+        }
+        r.minY = edge;
+        edge = Math.min(rect.maxY, r.maxY + reach);
+        for (let i = 0; i < nBoxes; i++) {
+          if (fMinY[i] >= r.maxY && fMinX[i] < r.maxX && r.minX < fMaxX[i] && fMinY[i] < edge) edge = fMinY[i];
+        }
+        r.maxY = edge;
+      }
+      return outRects;
+    }
+    for (let k = 0; k < outRects.length; k++) {
+      const r = outRects[k];
       let edge = Math.max(rect.minX, r.minX - reach);
-      for (const b of buildingBoxes) if (b.maxX <= r.minX && overlapsSpan(b.minY, b.maxY, r.minY, r.maxY)) edge = Math.max(edge, b.maxX);
+      for (let i = 0; i < nBoxes; i++) {
+        const b = buildingBoxes[i];
+        if (b.maxX <= r.minX && b.minY < r.maxY && r.minY < b.maxY && b.maxX > edge) edge = b.maxX;
+      }
       r.minX = edge;
       edge = Math.min(rect.maxX, r.maxX + reach);
-      for (const b of buildingBoxes) if (b.minX >= r.maxX && overlapsSpan(b.minY, b.maxY, r.minY, r.maxY)) edge = Math.min(edge, b.minX);
+      for (let i = 0; i < nBoxes; i++) {
+        const b = buildingBoxes[i];
+        if (b.minX >= r.maxX && b.minY < r.maxY && r.minY < b.maxY && b.minX < edge) edge = b.minX;
+      }
       r.maxX = edge;
       edge = Math.max(rect.minY, r.minY - reach);
-      for (const b of buildingBoxes) if (b.maxY <= r.minY && overlapsSpan(b.minX, b.maxX, r.minX, r.maxX)) edge = Math.max(edge, b.maxY);
+      for (let i = 0; i < nBoxes; i++) {
+        const b = buildingBoxes[i];
+        if (b.maxY <= r.minY && b.minX < r.maxX && r.minX < b.maxX && b.maxY > edge) edge = b.maxY;
+      }
       r.minY = edge;
       edge = Math.min(rect.maxY, r.maxY + reach);
-      for (const b of buildingBoxes) if (b.minY >= r.maxY && overlapsSpan(b.minX, b.maxX, r.minX, r.maxX)) edge = Math.min(edge, b.minY);
+      for (let i = 0; i < nBoxes; i++) {
+        const b = buildingBoxes[i];
+        if (b.minY >= r.maxY && b.minX < r.maxX && r.minX < b.maxX && b.minY < edge) edge = b.minY;
+      }
       r.maxY = edge;
-      return r;
-    });
+    }
+    return outRects;
   }
 
   // ---------- Stage 4: bow / enclosed-hole review geometry ----------
   // Grid over the city rect; cells covered = within JOIN of a building bbox. Empty
   // connected regions touching the rect border whose span >= 4000 amos raise a warning
   // (SA 398:3: a bow with endpoints >= 4000 amos apart is NOT simply filled).
-  function concavityWarnings(cluster, buildings, settings) {
+  function concavityWarnings(cluster, buildings, settings, precomputedBoxes) {
     const rect = cluster.bbox;
     const bow = AMOS.BOW * settings.amahM;
     const join = AMOS.JOIN * settings.amahM;
@@ -959,18 +2264,48 @@
     const nx = Math.min(96, Math.max(8, Math.ceil(W / join)));
     const ny = Math.min(96, Math.max(8, Math.ceil(H / join)));
     const cw = W / nx, ch = H / ny;
-    const covered = new Uint8Array(nx * ny);
-    for (const i of cluster.members) {
-      const bb = expandRect(buildings[i].bbox, join);
-      const x0 = Math.max(0, Math.floor((bb.minX - rect.minX) / cw));
-      const x1 = Math.min(nx - 1, Math.floor((bb.maxX - rect.minX) / cw));
-      const y0 = Math.max(0, Math.floor((bb.minY - rect.minY) / ch));
-      const y1 = Math.min(ny - 1, Math.floor((bb.maxY - rect.minY) / ch));
-      for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) covered[cy * nx + cx] = 1;
+    const invCW = 1 / cw, invCH = 1 / ch;
+    const totalCells = nx * ny;
+    const covered = new Uint8Array(totalCells);
+    const members = cluster.members;
+    const rectMinX = rect.minX, rectMinY = rect.minY;
+    const flat = precomputedBoxes && !Array.isArray(precomputedBoxes) ? precomputedBoxes : null;
+    const boxes = precomputedBoxes && Array.isArray(precomputedBoxes) ? precomputedBoxes : null;
+    const count = flat ? flat.length : (boxes ? boxes.length : members.length);
+    if (flat) {
+      const fMinX = flat.minX, fMinY = flat.minY, fMaxX = flat.maxX, fMaxY = flat.maxY;
+      for (let k = 0; k < count; k++) {
+        let x0 = Math.floor((fMinX[k] - join - rectMinX) * invCW);
+        let x1 = Math.floor((fMaxX[k] + join - rectMinX) * invCW);
+        let y0 = Math.floor((fMinY[k] - join - rectMinY) * invCH);
+        let y1 = Math.floor((fMaxY[k] + join - rectMinY) * invCH);
+        if (x0 < 0) x0 = 0; if (x1 >= nx) x1 = nx - 1;
+        if (y0 < 0) y0 = 0; if (y1 >= ny) y1 = ny - 1;
+        for (let cy = y0; cy <= y1; cy++) {
+          const row = cy * nx;
+          for (let cx = x0; cx <= x1; cx++) covered[row + cx] = 1;
+        }
+      }
+    } else {
+      for (let k = 0; k < count; k++) {
+        const bb = boxes ? boxes[k] : buildings[members[k]].bbox;
+        let x0 = Math.floor((bb.minX - join - rectMinX) * invCW);
+        let x1 = Math.floor((bb.maxX + join - rectMinX) * invCW);
+        let y0 = Math.floor((bb.minY - join - rectMinY) * invCH);
+        let y1 = Math.floor((bb.maxY + join - rectMinY) * invCH);
+        if (x0 < 0) x0 = 0; if (x1 >= nx) x1 = nx - 1;
+        if (y0 < 0) y0 = 0; if (y1 >= ny) y1 = ny - 1;
+        for (let cy = y0; cy <= y1; cy++) {
+          const row = cy * nx;
+          for (let cx = x0; cx <= x1; cx++) covered[row + cx] = 1;
+        }
+      }
     }
-    const seen = new Uint8Array(nx * ny);
+    const seen = new Uint8Array(totalCells);
     const warnings = [];
-    for (let start = 0; start < nx * ny; start++) {
+    let memberBoxes = flat || boxes;
+    const maxGrowth = 2 * (join + Math.max(cw, ch));
+    for (let start = 0; start < totalCells; start++) {
       if (covered[start] || seen[start]) continue;
       // BFS over the empty region
       const stack = [start];
@@ -984,33 +2319,29 @@
         if (cx === 0 || cy === 0 || cx === nx - 1 || cy === ny - 1) touchesBorder = true;
         if (cx < minCX) minCX = cx; if (cx > maxCX) maxCX = cx;
         if (cy < minCY) minCY = cy; if (cy > maxCY) maxCY = cy;
-        const neigh = [cell - 1, cell + 1, cell - nx, cell + nx];
-        for (const nb of neigh) {
-          if (nb < 0 || nb >= nx * ny) continue;
-          const nbx = nb % nx;
-          if (Math.abs(nbx - cx) > 1) continue; // row wrap guard
-          if (!covered[nb] && !seen[nb]) { seen[nb] = 1; stack.push(nb); }
-        }
+        if (cx > 0) { const nb = cell - 1; if (!covered[nb] && !seen[nb]) { seen[nb] = 1; stack.push(nb); } }
+        if (cx + 1 < nx) { const nb = cell + 1; if (!covered[nb] && !seen[nb]) { seen[nb] = 1; stack.push(nb); } }
+        if (cy > 0) { const nb = cell - nx; if (!covered[nb] && !seen[nb]) { seen[nb] = 1; stack.push(nb); } }
+        if (cy + 1 < ny) { const nb = cell + nx; if (!covered[nb] && !seen[nb]) { seen[nb] = 1; stack.push(nb); } }
       }
-      // The empty cells stop JOIN (plus up to a cell) short of every building, so their
-      // span understates the pocket. SA 398:3-4 measures a bow from its houses: test the
-      // pocket mask grown back to the houses (spec §1.5 step 5, rev. 17). A pocket whose
-      // cells could not reach 4000 amos even after the maximum growth is skipped cheaply.
       const cellSpanX = (maxCX - minCX + 1) * cw, cellSpanY = (maxCY - minCY + 1) * ch;
-      const maxGrowth = 2 * (join + Math.max(cw, ch));
       const couldBeLarge = touchesBorder
         ? Math.max(cellSpanX, cellSpanY) + maxGrowth >= bow
         : cellSpanX + maxGrowth >= bow && cellSpanY + maxGrowth >= bow;
       if (!couldBeLarge) continue;
-      const maskRects = pocketMask(cells, nx, cw, ch, rect, cluster.members.map((i) => buildings[i].bbox), join);
+      if (!memberBoxes) {
+        memberBoxes = new Array(members.length);
+        for (let k = 0; k < members.length; k++) memberBoxes[k] = buildings[members[k]].bbox;
+      }
+      const maskRects = pocketMask(cells, nx, cw, ch, rect, memberBoxes, join);
       const extent = maskRects.reduce((box, r) => bboxUnion(box, r), maskRects[0]);
       const spanX = extent.maxX - extent.minX, spanY = extent.maxY - extent.minY;
       const isLargeBow = touchesBorder && Math.max(spanX, spanY) >= bow;
       const isLargeHole = !touchesBorder && spanX >= bow && spanY >= bow;
       if (isLargeBow || isLargeHole) {
         const region = {
-          minX: rect.minX + minCX * cw, maxX: rect.minX + (maxCX + 1) * cw,
-          minY: rect.minY + minCY * ch, maxY: rect.minY + (maxCY + 1) * ch,
+          minX: rectMinX + minCX * cw, maxX: rectMinX + (maxCX + 1) * cw,
+          minY: rectMinY + minCY * ch, maxY: rectMinY + (maxCY + 1) * ch,
         };
         const kind = isLargeHole ? 'hole' : 'bow';
         const reviewKey = `${kind}:${[region.minX, region.minY, region.maxX, region.maxY]
@@ -1091,11 +2422,13 @@
     // 141⅓ and three-village mergers are applied to a fixed point. A three-village
     // merger can create a settlement that now qualifies for another 141⅓ merger.
     let changed = true, cityMergeMs = 0, threeVillagesMs = 0;
-    const threeVillageGaps = { within: new WeakMap(), grids: new WeakMap(), hulls: new WeakMap() };
+    const sharedBvhs = new WeakMap();
+    const sharedHulls = new WeakMap();
+    const threeVillageGaps = { within: new WeakMap(), bvhs: sharedBvhs, hulls: sharedHulls, flatHulls: new WeakMap() };
     while (changed) {
       const before = clusters.map((cluster) => cluster.componentKeys.slice().sort().join('|')).sort().join('::');
       let substageStarted = clock();
-      for (const note of mergeCities(clusters, work, t2, settings.minCityHouses)) {
+      for (const note of mergeCities(clusters, work, t2, settings.minCityHouses, sharedBvhs)) {
         warnings.push({ type: 'city-merge', text: `Two settlements merged (gap ${note.gapM.toFixed(1)} m <= 141 1/3 amos).` });
       }
       cityMergeMs += clock() - substageStarted;
@@ -1111,17 +2444,41 @@
     stageStarted = clock();
 
     const squaringCache = new Map();
-    const clusterPoints = (cluster) => cluster.members.flatMap((index) => work[index].ring);
-    const getClusterSquaring = (cluster) => {
-      if (!squaringCache.has(cluster)) squaringCache.set(cluster,
-        deriveSquaring(clusterPoints(cluster), { reviewerAngleApplied: angle !== 0 }));
-      return squaringCache.get(cluster);
+    const getClusterHull = (cluster) => {
+      let hull = sharedHulls.get(cluster);
+      if (!hull) {
+        if (cluster._sources) {
+          const pts = [];
+          for (let i = 0; i < cluster._sources.length; i++) {
+            const h = getClusterHull(cluster._sources[i]);
+            for (let k = 0; k < h.length; k++) pts.push(h[k]);
+          }
+          hull = convexHull(pts);
+        } else {
+          hull = convexHullFromCluster(cluster, work);
+        }
+        sharedHulls.set(cluster, hull);
+      }
+      return hull;
     };
-    const cityModels = clusters.map((cluster, clusterIndex) => {
-      if (!cluster.qualifiesAsCity) return null;
+    const getClusterSquaring = (cluster) => {
+      let sq = squaringCache.get(cluster);
+      if (!sq) {
+        sq = angle !== 0
+          ? { method: 'reviewer-angle', angleRad: 0, rect: { ...cluster.bbox }, rectangularity: null }
+          : deriveSquaring(null, { reviewerAngleApplied: false, hull: getClusterHull(cluster), knownBBox: cluster.bbox });
+        squaringCache.set(cluster, sq);
+      }
+      return sq;
+    };
+    const cityModels = [];
+    for (let clusterIndex = 0; clusterIndex < clusters.length; clusterIndex++) {
+      const cluster = clusters[clusterIndex];
+      if (!cluster.qualifiesAsCity) continue;
       const sq = getClusterSquaring(cluster);
-      return { cluster, clusterIndex, sq, ring: rectCornersInFrame(sq.rect, sq.angleRad) };
-    }).filter(Boolean);
+      const ring = rectCornersInFrame(sq.rect, sq.angleRad);
+      cityModels.push({ cluster, clusterIndex, sq, ring, bbox: bboxOfRing(ring) });
+    }
 
     const expandedModelRing = (model, distance) => rectCornersInFrame(expandRect(model.sq.rect, distance), model.sq.angleRad);
     const overlapClosure = (seedIndex, policy) => {
@@ -1129,17 +2486,47 @@
       if (policy === 'no-join') return { indices: [seedIndex], redraw: null };
       // join-no-redraw: rectangle overlap is symmetric, so this is a connected component.
       const queue = [seedIndex];
-      while (queue.length) {
-        const current = cityModels[queue.shift()];
-        cityModels.forEach((candidate, index) => {
-          if (!chosen.has(index) && ringsOverlap(current.ring, candidate.ring)) { chosen.add(index); queue.push(index); }
-        });
+      for (let q = 0; q < queue.length; q++) {
+        const current = cityModels[queue[q]];
+        const cBox = current.bbox;
+        for (let index = 0; index < cityModels.length; index++) {
+          if (chosen.has(index)) continue;
+          const candidate = cityModels[index];
+          if (bboxesOverlap(cBox, candidate.bbox) && ringsOverlap(current.ring, candidate.ring)) {
+            chosen.add(index);
+            queue.push(index);
+          }
+        }
       }
       return { indices: [...chosen].sort((a, b) => a - b), redraw: null };
     };
     // Joint redraw of a set of city models (expansive approach, spec §1.5 step 6).
-    const redrawOf = (indices) => deriveSquaring(indices.flatMap((index) =>
-      clusterPoints(cityModels[index].cluster)), { reviewerAngleApplied: angle !== 0 });
+    // Conv(union P_i) === Conv(union Conv(P_i)), so merging per-city hulls gives the exact
+    // same ribua without scanning tens of thousands of interior building vertices.
+    const redrawCache = new Map();
+    const redrawOf = (indices) => {
+      if (indices.length === 1) return cityModels[indices[0]].sq;
+      const rKey = indices.join(',');
+      let cached = redrawCache.get(rKey);
+      if (cached) return cached;
+      if (angle !== 0) {
+        let box = cityModels[indices[0]].cluster.bbox;
+        for (let k = 1; k < indices.length; k++) box = bboxUnion(box, cityModels[indices[k]].cluster.bbox);
+        cached = { method: 'reviewer-angle', angleRad: 0, rect: { ...box }, rectangularity: null };
+      } else {
+        const hullPts = [];
+        let box = cityModels[indices[0]].cluster.bbox;
+        for (let k = 0; k < indices.length; k++) {
+          const cl = cityModels[indices[k]].cluster;
+          if (k > 0) box = bboxUnion(box, cl.bbox);
+          const h = getClusterHull(cl);
+          for (let j = 0; j < h.length; j++) hullPts.push(h[j]);
+        }
+        cached = deriveSquaring(hullPts, { reviewerAngleApplied: false, knownBBox: box });
+      }
+      redrawCache.set(rKey, cached);
+      return cached;
+    };
     let closures;
     if (overlapPolicy !== 'no-join' && overlapPolicy !== 'join-no-redraw') {
       // join-redraw. A redraw grown from one seed is not symmetric: A+B's joint rectangle can reach C
@@ -1152,48 +2539,73 @@
       while (acted) {
         acted = false;
         const groups = new Map();
-        cityModels.forEach((model, index) => {
+        for (let index = 0; index < cityModels.length; index++) {
           const root = uf.find(index);
-          if (!groups.has(root)) groups.set(root, []);
-          groups.get(root).push(index);
-        });
+          let g = groups.get(root);
+          if (!g) { g = []; groups.set(root, g); }
+          g.push(index);
+        }
         const unions = [];
         for (const group of groups.values()) {
-          const redraw = redrawOf(group), redrawRing = rectCornersInFrame(redraw.rect, redraw.angleRad);
-          const inGroup = new Set(group);
-          cityModels.forEach((candidate, index) => {
-            if (!inGroup.has(index) && ringsOverlap(redrawRing, candidate.ring)) unions.push([group[0], index]);
-          });
+          const redraw = redrawOf(group);
+          const redrawRing = rectCornersInFrame(redraw.rect, redraw.angleRad);
+          const redrawBox = bboxOfRing(redrawRing);
+          const inGroup = group.length === 1 ? null : new Set(group);
+          const sole = group[0];
+          for (let index = 0; index < cityModels.length; index++) {
+            if (inGroup ? inGroup.has(index) : index === sole) continue;
+            const candidate = cityModels[index];
+            if (bboxesOverlap(redrawBox, candidate.bbox) && ringsOverlap(redrawRing, candidate.ring)) {
+              unions.push([sole, index]);
+            }
+          }
         }
-        for (const [a, b] of unions) {
+        for (let u = 0; u < unions.length; u++) {
+          const a = unions[u][0], b = unions[u][1];
           if (uf.find(a) !== uf.find(b)) { uf.union(a, b); acted = true; }
         }
       }
       const groups = new Map();
-      cityModels.forEach((model, index) => {
+      for (let index = 0; index < cityModels.length; index++) {
         const root = uf.find(index);
-        if (!groups.has(root)) groups.set(root, []);
-        groups.get(root).push(index);
-      });
+        let g = groups.get(root);
+        if (!g) { g = []; groups.set(root, g); }
+        g.push(index);
+      }
       closures = [...groups.values()].map((indices) => ({ indices, redraw: redrawOf(indices) }));
+    } else if (overlapPolicy === 'no-join') {
+      closures = cityModels.map((_, index) => ({ indices: [index], redraw: null }));
     } else {
-      const closureMap = new Map();
-      cityModels.forEach((model, index) => {
-        const closure = overlapClosure(index, overlapPolicy), key = closure.indices.join(',');
-        if (!closureMap.has(key)) closureMap.set(key, closure);
-      });
-      closures = [...closureMap.values()];
+      const visited = new Uint8Array(cityModels.length);
+      closures = [];
+      for (let index = 0; index < cityModels.length; index++) {
+        if (visited[index]) continue;
+        const closure = overlapClosure(index, overlapPolicy);
+        for (let k = 0; k < closure.indices.length; k++) visited[closure.indices[k]] = 1;
+        closures.push(closure);
+      }
     }
     markStage('overlapClosures');
 
     let homeBuilding = -1, homeBuildingArea = Infinity;
-    work.forEach((building, index) => {
-      if (!building.included || building.joinOnly || !pointInOrOnRing(workPin, building.ring)) return;
+    const pinX = workPin.x, pinY = workPin.y;
+    for (let index = 0; index < work.length; index++) {
+      const building = work[index];
+      if (!building.included || building.joinOnly) continue;
+      const bb = building.bbox;
+      if (pinX < bb.minX - 0.01 || pinX > bb.maxX + 0.01 || pinY < bb.minY - 0.01 || pinY > bb.maxY + 0.01) continue;
+      if (!pointInOrOnRing(workPin, building.ring)) continue;
       const area = Math.abs(ringArea(building.ring));
       if (area < homeBuildingArea) { homeBuilding = index; homeBuildingArea = area; }
-    });
+    }
     let physicalCityModel = -1;
-    if (homeBuilding >= 0) physicalCityModel = cityModels.findIndex((model) => model.cluster.members.includes(homeBuilding));
+    if (homeBuilding >= 0) {
+      const hb = work[homeBuilding].bbox;
+      for (let mi = 0; mi < cityModels.length; mi++) {
+        if (!bboxesOverlap(hb, cityModels[mi].cluster.bbox)) continue;
+        if (cityModels[mi].cluster.members.includes(homeBuilding)) { physicalCityModel = mi; break; }
+      }
+    }
 
     const closureStartingRings = (closure) => {
       if (closure.redraw) return [rectCornersInFrame(
@@ -1217,15 +2629,36 @@
     const regionDefToRing = (def, expansion) => rectCornersInFrame(expandRect(def.rect, expansion || 0), def.angleRad);
     const applyShapeRules = (defs, sourceCluster, sourceAngle, collected) => {
       if (!sourceCluster || !sourceCluster.members.length) return defs;
-      const framedBuildings = work.map((building) => {
-        const ring = building.ring.map((point) => toOrientedFrame(point, sourceAngle));
-        return { ...building, ring, bbox: bboxOfRing(ring) };
-      });
       const sourceRect = defs.length === 1 && defs[0].angleRad === sourceAngle ? defs[0].rect
         : bboxOfRing(defs.flatMap((def) => regionDefToRing(def, 0)).map((point) => toOrientedFrame(point, sourceAngle)));
-      const found = concavityWarnings({ ...sourceCluster, bbox: sourceRect }, framedBuildings, {
+      const bowM = AMOS.BOW * settings.amahM;
+      // Fast exit before rotating member bboxes if the whole city is smaller than 4000 amos
+      if (sourceRect.maxX - sourceRect.minX < bowM && sourceRect.maxY - sourceRect.minY < bowM) {
+        return [{ rect: sourceRect, angleRad: sourceAngle }];
+      }
+      let memberBoxes = null;
+      if (sourceAngle !== 0) {
+        const c = Math.cos(sourceAngle), s = Math.sin(sourceAngle);
+        const members = sourceCluster.members;
+        const mlen = members.length;
+        const mMinX = new Float64Array(mlen), mMinY = new Float64Array(mlen);
+        const mMaxX = new Float64Array(mlen), mMaxY = new Float64Array(mlen);
+        for (let k = 0; k < mlen; k++) {
+          const ring = work[members[k]].ring;
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          for (let j = 0, rlen = ring.length; j < rlen; j++) {
+            const p = ring[j];
+            const rx = p.x * c + p.y * s, ry = -p.x * s + p.y * c;
+            if (rx < minX) minX = rx; if (rx > maxX) maxX = rx;
+            if (ry < minY) minY = ry; if (ry > maxY) maxY = ry;
+          }
+          mMinX[k] = minX; mMinY[k] = minY; mMaxX[k] = maxX; mMaxY[k] = maxY;
+        }
+        memberBoxes = { minX: mMinX, minY: mMinY, maxX: mMaxX, maxY: mMaxY, length: mlen };
+      }
+      const found = concavityWarnings({ ...sourceCluster, bbox: sourceRect }, work, {
         ...settings, concavityReviews: {},
-      });
+      }, memberBoxes);
       let pieces = [{ rect: sourceRect, angleRad: sourceAngle }];
       for (const warning of found) {
         const saved = settings.concavityReviews && settings.concavityReviews[warning.reviewKey];
@@ -1387,11 +2820,15 @@
           : primary.sq;
       }
       const selectedIndices = new Set(selectedClosures.flatMap((closure) => closure.indices));
+      const techumBoxes = techumPolygons.map(bboxOfRing);
       cityModels.forEach((model, index) => {
         if (selectedIndices.has(index)) return;
-        const overlaps = selectedClosures.some((closure) => closure.indices.some((chosen) => ringsOverlap(cityModels[chosen].ring, model.ring)));
+        const mBox = model.bbox;
+        const overlaps = selectedClosures.some((closure) => closure.indices.some((chosen) =>
+          bboxesOverlap(cityModels[chosen].bbox, mBox) && ringsOverlap(cityModels[chosen].ring, model.ring)));
         if (overlaps && overlapPolicy === 'no-join') warnings.push({ type: 'overlap-detected', text: 'Another city’s ribua overlaps this one. The selected no-join default keeps the cities separate; the two joining alternatives are available in rav settings.' });
-        const swallowed = techumPolygons.some((region) => model.ring.every((point) => pointInOrOnRing(point, region)));
+        const swallowed = techumPolygons.some((region, ri) =>
+          bboxesOverlap(mBox, techumBoxes[ri]) && model.ring.every((point) => pointInOrOnRing(point, region)));
         if (swallowed) warnings.push({ type: 'ir-muvlaas', text: 'Another complete city lies inside this techum. Its route-specific ir muvla’at continuation is not represented by one universal permission polygon; check the destination with a rav.' });
       });
       if (overlapPolicy === 'join-no-redraw' && selectedClosures.some((closure) => closure.indices.length > 1)) warnings.push({ type: 'overlap-merge-no-redraw', text: 'Overlapping city rectangles join without a new encompassing redraw (R’ Shlomo Miller). The green and pink results remain stepped unions of the original rectangles.' });

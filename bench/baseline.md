@@ -72,3 +72,24 @@ Baseline exact outputs (all polygon regions, `unionOutline`, cluster keys/counts
 ```bash
 node tests/optimization-equivalence.test.js
 ```
+
+## Final After Results (Optimized `js/geometry.js`)
+
+Exact measurement command:
+
+```bash
+node bench/run-bench.js --runs=3
+```
+
+Median of 3 runs (after 1 warmup) on Node `v24.22.1`:
+
+| Workload | Buildings | Before (ms) | After (ms) | Speedup | Reduction |
+|---|---:|---:|---:|---:|---:|
+| `dense-urban-40k` | 40,000 | 6,957.6 | 106.9 | **65.1×** | -98.5% |
+| `mixed-metro-40k` | 40,000 | 3,159.7 | 95.8 | **33.0×** | -97.0% |
+| `concave-multitown-17k` | 16,628 | 1,999.6 | 55.6 | **36.0×** | -97.2% |
+| `diagonal-river-12k` | 12,500 | 2,044.0 | 12.2 | **167.5×** | -99.4% |
+| `suburban-join-redraw-12k` | 11,952 | 1,843.2 | 52.7 | **35.0×** | -97.1% |
+| `large-bow-town-5k` | 4,477 | 187.2 | 6.8 | **27.5×** | -96.4% |
+| `audit-buffer-200` | 200 | 158.5 | 13.4 | **11.8×** | -91.5% |
+| **SUITE TOTAL** | — | **16,349.7** | **343.4** | **47.6×** | **-97.9%** |
