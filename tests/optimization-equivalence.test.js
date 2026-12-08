@@ -3,231 +3,160 @@
 /**
  * Exact before/after equivalence test for the halachic geometry engine.
  *
- * Baseline fixture (`tests/fixtures/baseline-equivalence.json`) was captured from
- * the unmodified `js/geometry.js` before any optimization edits.
+ * The baseline is `master`'s `js/geometry.js`: the digests in
+ * `tests/fixtures/baseline-digests.json` were captured from that file, not from an older
+ * build of this branch. Every halachic output is compared:
  *
- * Verifies that every halachic output and distance measurement matches the baseline:
- *   - mode, calculationStatus, eruvPointMode, overlapPolicy, homeBuilding
- *   - cityRegions, karpefRegions, techumRegions, mil12Regions (every vertex x, y)
+ *   - building pre-filter (`belowMinDwellingSize`) bit-exact digest
+ *   - mode, calculationStatus, eruvPointMode, overlapPolicy, homeBuilding, homeClusterKey
+ *   - squaring (method, angleDeg, rectangularity, reviewRequired) and the four thresholds
+ *   - cityRegions, karpefRegions, techumRegions, mil12Regions (every vertex, 1e-7 m)
  *   - unionOutline(techumRegions) and unionOutline(cityRegions)
- *   - squaring (method, angleDeg, rectangularity, reviewRequired)
- *   - clusters (sorted by key: key, houseCount, memberCount, qualifiesAsCity, corners)
- *   - qualificationClusters count & keys
- *   - warnings (sorted canonical representation including exact gapM / chordM / depthM / actualMiddleGapsM)
- *   - concavityAudit
- *   - belowMinDwellingSize bit-exact digest across all buildings
- *   - checkDestination(result, point) exact inside/edgeDistanceM/minDistanceM across probe points
- *   - dataFrontier exact bbox
+ *   - clusters (canonical key order: key, houseCount, memberCount, qualifiesAsCity,
+ *     qualificationSource, every corner)
+ *   - qualificationClusters keys
+ *   - warnings (canonical form, including exact gapM / chordM / depthM / placement values)
+ *   - concavityAudit (reviewKey, shapeKind, reviewStatus, appliedToBoundary, chord, depth)
+ *   - 25 checkDestination probes per workload = 200 exact inside/edge-distance checks
+ *   - dataFrontier bbox
+ *
+ * The 2.6 MB / 155,925-line JSON dump is gone: each workload now stores one SHA-256 per
+ * independently diagnosable part plus the human-readable counts, so a regression names the
+ * part that moved and the fixture stays reviewable.
  *
  * Usage:
- *   node tests/optimization-equivalence.test.js           # verify against baseline fixture
- *   node tests/optimization-equivalence.test.js --capture # regenerate baseline fixture (only on baseline commit)
+ *   node tests/optimization-equivalence.test.js                    # verify against master's digests
+ *   node tests/optimization-equivalence.test.js --compare-master   # live in-memory diff vs master
+ *   node tests/optimization-equivalence.test.js --capture          # re-capture digests from master
+ *
+ * Both `--capture` and `--compare-master` read `master:js/geometry.js` from git, so the
+ * baseline is always the current master engine rather than a stale local copy.
  */
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+
 const G = require('../js/geometry.js');
-const W = require('../bench/workloads.js');
+const { buildCases, snapshot, digest } = require('./lib/canonical-snapshot.js');
 
-const FIXTURE_PATH = path.join(__dirname, 'fixtures', 'baseline-equivalence.json');
+const FIXTURE_PATH = path.join(__dirname, 'fixtures', 'baseline-digests.json');
+const REPO_ROOT = path.join(__dirname, '..');
 const CAPTURE = process.argv.includes('--capture');
+const COMPARE_MASTER = process.argv.includes('--compare-master');
 
-function round(v, digits = 9) {
-  if (v == null || !Number.isFinite(v)) return v;
-  const f = 10 ** digits;
-  const r = Math.round(v * f) / f;
-  return Object.is(r, -0) ? 0 : r;
+/** Load `master:js/geometry.js` through its UMD wrapper without touching the worktree. */
+function loadMasterEngine() {
+  const source = execFileSync('git', ['show', 'master:js/geometry.js'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const sandbox = { exports: {} };
+  new Function('module', 'exports', source)(sandbox, sandbox.exports);
+  return sandbox.exports;
 }
 
-function snapRing(ring) {
-  return (ring || []).map((p) => [round(p.x, 7), round(p.y, 7)]);
+function masterCommit() {
+  return execFileSync('git', ['rev-parse', 'master'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
 }
 
-function snapRegions(regions) {
-  return (regions || []).map(snapRing);
-}
-
-function sha256(text) {
-  return crypto.createHash('sha256').update(text).digest('hex');
-}
-
-function canonicalWarning(w) {
-  const out = { type: w.type, text: w.text };
-  if (w.round != null) out.round = w.round;
-  if (w.shapeKind != null) out.shapeKind = w.shapeKind;
-  if (w.reviewKey != null) out.reviewKey = w.reviewKey;
-  if (w.reviewStatus != null) out.reviewStatus = w.reviewStatus;
-  if (w.appliedToBoundary != null) out.appliedToBoundary = !!w.appliedToBoundary;
-  if (w.mouthM != null) out.mouthM = round(w.mouthM, 6);
-  if (w.depthM != null) out.depthM = round(w.depthM, 6);
-  if (w.chordM != null) out.chordM = round(w.chordM, 6);
-  if (w.middleComponentKeys) out.middleComponentKeys = [...w.middleComponentKeys].sort();
-  if (w.outerComponentKeys) out.outerComponentKeys = w.outerComponentKeys.map((ks) => [...ks].sort());
-  if (w.axis) out.axis = [round(w.axis.x, 8), round(w.axis.y, 8)];
-  if (w.actualMiddleGapsM) {
-    out.actualMiddleGapsM = {
-      toFirstOuter: round(w.actualMiddleGapsM.toFirstOuter, 6),
-      toSecondOuter: round(w.actualMiddleGapsM.toSecondOuter, 6),
-    };
+function diffPath(expected, actual, prefix = '') {
+  if (expected === actual) return null;
+  if (expected == null || actual == null) return `${prefix}: ${JSON.stringify(expected)} !== ${JSON.stringify(actual)}`;
+  if (typeof expected !== 'object' || typeof actual !== 'object') {
+    return `${prefix}: ${JSON.stringify(expected)} !== ${JSON.stringify(actual)}`;
   }
-  if (w.projectedPlacementM) {
-    out.projectedPlacementM = {
-      outerGap: round(w.projectedPlacementM.outerGap, 6),
-      middleWidth: round(w.projectedPlacementM.middleWidth, 6),
-      leftGap: round(w.projectedPlacementM.leftGap, 6),
-      rightGap: round(w.projectedPlacementM.rightGap, 6),
-      outerDistance: round(w.projectedPlacementM.outerDistance, 6),
-    };
-  }
-  return out;
-}
-
-function buildTestCases() {
-  const base = W.getAllWorkloads();
-  // Add smaller targeted variants for reviewer angle, join-no-redraw, strict hole, and city overrides
-  const bow = W.buildLargeBowTown();
-  const rotatedBow = {
-    name: 'large-bow-rotated-17deg',
-    buildings: bow.buildings,
-    settings: { ...bow.settings, squaringAngleDeg: 17 },
-    pin: bow.pin,
-  };
-  const suburban = W.buildSuburbanJoinRedraw();
-  const suburbanNoRedraw = {
-    name: 'suburban-join-no-redraw-12k',
-    buildings: suburban.buildings,
-    settings: { ...suburban.settings, overlapPolicy: 'join-no-redraw' },
-    pin: suburban.pin,
-  };
-  return [...base, rotatedBow, suburbanNoRedraw];
-}
-
-function evaluateCase(tc) {
-  // 1. belowMinDwellingSize bit vector across every building
-  const smallBits = tc.buildings.map((b) => (G.belowMinDwellingSize(b.ring, tc.settings.amahM) ? '1' : '0')).join('');
-  const smallCount = smallBits.split('1').length - 1;
-
-  // 2. Full halachic pipeline
-  const res = G.runPipeline(tc.buildings, tc.settings, tc.pin);
-
-  // 3. Sort clusters canonically by key so label numbering order cannot mask mismatches
-  const clustersCanonical = res.clusters
-    .map((c) => ({
-      key: c.key,
-      houseCount: c.houseCount,
-      memberCount: c.members.length,
-      qualifiesAsCity: c.qualifiesAsCity,
-      qualificationSource: c.qualificationSource,
-      corners: snapRing(c.corners),
-    }))
-    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-
-  const qualKeys = res.qualificationClusters.map((c) => c.key).sort();
-
-  const warningsCanonical = res.warnings
-    .map(canonicalWarning)
-    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
-
-  // 4. Destination distance probes in a 3x3 grid around pin (±500m, ±1500m, ±2500m)
-  const destProbes = [];
-  for (const dx of [-2500, -1200, 0, 1200, 2500]) {
-    for (const dy of [-2500, -1200, 0, 1200, 2500]) {
-      const pt = { x: tc.pin.x + dx, y: tc.pin.y + dy };
-      const chk = G.checkDestination(res, pt);
-      destProbes.push({
-        dx, dy,
-        inside: chk ? chk.inside : null,
-        distanceToEdgeM: chk && chk.distanceToEdgeM != null ? round(chk.distanceToEdgeM, 6) : null,
-        distanceM: chk && chk.distanceM != null ? round(chk.distanceM, 6) : null,
-      });
+  if (Array.isArray(expected) !== Array.isArray(actual)) return `${prefix}: array/object mismatch`;
+  if (Array.isArray(expected)) {
+    if (expected.length !== actual.length) return `${prefix}.length: ${expected.length} !== ${actual.length}`;
+    for (let i = 0; i < expected.length; i++) {
+      const found = diffPath(expected[i], actual[i], `${prefix}[${i}]`);
+      if (found) return found;
     }
+    return null;
   }
-
-  // 5. dataFrontier check
-  const proj = G.makeProjection(41.11, -74.06);
-  const loadedBBox = { south: 41.09, west: -74.09, north: 41.13, east: -74.03 };
-  const frontier = G.dataFrontier(res, proj, loadedBBox, tc.pin);
-  const snappedFrontier = frontier
-    ? { south: round(frontier.south, 7), west: round(frontier.west, 7), north: round(frontier.north, 7), east: round(frontier.east, 7) }
-    : null;
-
-  return {
-    name: tc.name,
-    buildingCount: tc.buildings.length,
-    smallCount,
-    smallBitsSha256: sha256(smallBits),
-    mode: res.mode,
-    calculationStatus: res.calculationStatus,
-    eruvPointMode: res.eruvPointMode,
-    overlapPolicy: res.overlapPolicy,
-    homeBuilding: res.homeBuilding,
-    homeClusterKey: res.homeCluster >= 0 ? res.clusters[res.homeCluster].key : null,
-    squaring: {
-      method: res.squaring.method,
-      angleDeg: round(res.squaring.angleDeg, 7),
-      rectangularity: round(res.squaring.rectangularity, 7),
-      reviewRequired: res.squaring.reviewRequired,
-    },
-    thresholds: {
-      joinM: round(res.thresholds.joinM, 9),
-      t2: round(res.thresholds.t2, 9),
-      techumM: round(res.thresholds.techumM, 9),
-      karpefM: round(res.thresholds.karpefM, 9),
-    },
-    cityRegions: snapRegions(res.cityRegions),
-    karpefRegions: snapRegions(res.karpefRegions),
-    techumRegions: snapRegions(res.techumRegions),
-    mil12Regions: snapRegions(res.mil12Regions),
-    cityOutline: snapRegions(G.unionOutline(res.cityRegions)),
-    techumOutline: snapRegions(G.unionOutline(res.techumRegions)),
-    clusterCount: clustersCanonical.length,
-    clustersSha256: sha256(JSON.stringify(clustersCanonical)),
-    qualClusterCount: qualKeys.length,
-    qualKeysSha256: sha256(JSON.stringify(qualKeys)),
-    warningCount: warningsCanonical.length,
-    warnings: warningsCanonical,
-    concavityAuditCount: res.concavityAudit.length,
-    concavityAudit: res.concavityAudit.map((a) => ({
-      reviewKey: a.reviewKey,
-      shapeKind: a.shapeKind,
-      reviewStatus: a.reviewStatus,
-      appliedToBoundary: a.appliedToBoundary,
-      chordM: round(a.chordM, 6),
-      depthM: round(a.depthM, 6),
-      regionCorners: snapRing(a.regionCorners),
-    })),
-    destProbes,
-    frontier: snappedFrontier,
-  };
+  for (const key of Object.keys(expected)) {
+    const found = diffPath(expected[key], actual[key], prefix ? `${prefix}.${key}` : key);
+    if (found) return found;
+  }
+  return null;
 }
 
-const cases = buildTestCases();
+const cases = buildCases();
 
 if (CAPTURE) {
-  const snapshot = {};
-  for (const tc of cases) {
-    process.stdout.write(`Capturing baseline for ${tc.name}... `);
-    snapshot[tc.name] = evaluateCase(tc);
-    console.log(`done (${snapshot[tc.name].clusterCount} clusters, mode=${snapshot[tc.name].mode})`);
+  const master = loadMasterEngine();
+  const fixtures = {
+    note: 'Captured from master:js/geometry.js by `node tests/optimization-equivalence.test.js --capture`. ' +
+      'Each workload stores human-readable counts plus one SHA-256 per halachic output group; a mismatch names the group.',
+    masterCommit: masterCommit(),
+    workloads: {},
+  };
+  for (const testCase of cases) {
+    process.stdout.write(`Capturing master baseline for ${testCase.name}... `);
+    fixtures.workloads[testCase.name] = digest(snapshot(master, testCase));
+    const entry = fixtures.workloads[testCase.name];
+    console.log(`done (${entry.clusterCount} clusters, mode=${entry.mode}, ${entry.probeCount} probes)`);
   }
   fs.mkdirSync(path.dirname(FIXTURE_PATH), { recursive: true });
-  fs.writeFileSync(FIXTURE_PATH, JSON.stringify(snapshot, null, 2) + '\n');
-  console.log(`\nSaved baseline equivalence fixture to ${FIXTURE_PATH}`);
+  fs.writeFileSync(FIXTURE_PATH, JSON.stringify(fixtures, null, 2) + '\n');
+  console.log(`\nSaved compact baseline digests to ${path.relative(REPO_ROOT, FIXTURE_PATH)}`);
+  process.exit(0);
+}
+
+if (COMPARE_MASTER) {
+  const master = loadMasterEngine();
+  let compared = 0;
+  let probesChecked = 0;
+  for (const testCase of cases) {
+    process.stdout.write(`Comparing ${testCase.name} against master:js/geometry.js... `);
+    const expected = snapshot(master, testCase);
+    const actual = snapshot(G, testCase);
+    const found = diffPath(expected, actual, testCase.name);
+    assert.equal(found, null, `master parity failure: ${found}`);
+    for (const probe of actual.probes) {
+      assert.ok(probe.edgeDistanceM != null, `probe ${probe.dx},${probe.dy} on ${testCase.name} stored a null edgeDistanceM`);
+    }
+    compared++;
+    probesChecked += actual.probes.length;
+    console.log(`identical (${actual.clusters.length} clusters, ${actual.probes.length} probes)`);
+  }
+  console.log(`\nDIRECT MASTER PARITY: ${compared}/${compared} workloads and ${probesChecked} destination probes are bit-identical to master.`);
   process.exit(0);
 }
 
 const expected = JSON.parse(fs.readFileSync(FIXTURE_PATH, 'utf8'));
-let passed = 0;
+assert.ok(expected.workloads, 'baseline digest fixture is missing its workloads');
+let verified = 0;
+let probesVerified = 0;
 
-for (const tc of cases) {
-  const actual = evaluateCase(tc);
-  const exp = expected[tc.name];
-  assert.ok(exp, `missing baseline fixture for ${tc.name}`);
-  assert.deepStrictEqual(actual, exp, `equivalence mismatch on ${tc.name}`);
-  passed++;
-  console.log(`  ok  ${tc.name} (${actual.buildingCount} bldgs, ${actual.clusterCount} clusters, ${actual.destProbes.length} distance probes exact)`);
+for (const testCase of cases) {
+  const actual = snapshot(G, testCase);
+  const actualDigest = digest(actual);
+  const baseline = expected.workloads[testCase.name];
+  assert.ok(baseline, `missing baseline digest for ${testCase.name}`);
+
+  // Guard the field names: a typo used to store `null` distances and silently pass.
+  for (const probe of actual.probes) {
+    assert.notEqual(probe.edgeDistanceM, null, `probe ${probe.dx},${probe.dy} on ${testCase.name} stored a null edgeDistanceM`);
+    assert.ok(Number.isFinite(probe.edgeDistanceM) && probe.edgeDistanceM > 0, `probe ${probe.dx},${probe.dy} on ${testCase.name} has a non-positive edgeDistanceM`);
+    assert.notEqual(probe.inside, null, `probe ${probe.dx},${probe.dy} on ${testCase.name} stored a null inside flag`);
+  }
+
+  const mismatch = diffPath(baseline, actualDigest);
+  assert.equal(mismatch, null, `master baseline mismatch on ${testCase.name}: ${mismatch}`);
+
+  verified++;
+  probesVerified += actual.probes.length;
+  console.log(
+    `  ok  ${testCase.name} (${actualDigest.buildings} bldgs, ${actualDigest.clusterCount} clusters, ` +
+    `${actualDigest.warningCount} warnings, ${actualDigest.probeCount} probes exact)`,
+  );
 }
 
-console.log(`\n${passed} optimization equivalence suites passed (exact match with baseline)`);
+console.log(
+  `\n${verified} workloads and ${probesVerified} destination-distance probes match master exactly ` +
+  `(baseline captured from ${expected.masterCommit ? expected.masterCommit.slice(0, 12) : 'master'}).`,
+);

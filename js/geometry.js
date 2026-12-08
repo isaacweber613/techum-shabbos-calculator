@@ -78,6 +78,12 @@
     return { minX: r.minX - d, minY: r.minY - d, maxX: r.maxX + d, maxY: r.maxY + d };
   }
 
+  // Halachic boundary comparisons are exact by nature (70 2/3, 141 1/3, 2000 amos), so the
+  // final Euclidean distance MUST reproduce the original engine bit for bit: `Math.hypot`
+  // per point-to-segment projection, same short-circuit order. `Math.hypot(dx, dy)` and
+  // `Math.sqrt(dx*dx + dy*dy)` differ by one ulp in ~30% of cases, and at a threshold that
+  // flips thousands of exact-diagonal joins. Squared distances are therefore ONLY used as
+  // a fast accept/reject prefilter with a margin; see `ringDistLeq`.
   function pointSegDistSq(px, py, ax, ay, bx, by) {
     const abx = bx - ax, aby = by - ay;
     const len2 = abx * abx + aby * aby;
@@ -87,7 +93,11 @@
     return dx * dx + dy * dy;
   }
   function pointSegDist(p, a, b) {
-    return Math.sqrt(pointSegDistSq(p.x, p.y, a.x, a.y, b.x, b.y));
+    const abx = b.x - a.x, aby = b.y - a.y;
+    const len2 = abx * abx + aby * aby;
+    let t = len2 === 0 ? 0 : ((p.x - a.x) * abx + (p.y - a.y) * aby) / len2;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(p.x - (a.x + t * abx), p.y - (a.y + t * aby));
   }
   function segsIntersectXY(ax, ay, bx, by, cx, cy, dx, dy) {
     const c1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
@@ -113,7 +123,11 @@
     return best;
   }
   function segSegDist(a, b, c, d) {
-    return Math.sqrt(segSegDistSq(a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y));
+    if (segsIntersect(a, b, c, d)) return 0;
+    return Math.min(
+      pointSegDist(a, c, d), pointSegDist(b, c, d),
+      pointSegDist(c, a, b), pointSegDist(d, a, b)
+    );
   }
   function pointInRingXY(px, py, ring) {
     let inside = false;
@@ -131,17 +145,17 @@
     return pointInRingXY(p.x, p.y, ring);
   }
   function pointInOrOnRing(p, ring) {
-    return pointInRingXY(p.x, p.y, ring) || ringDistToPointSq(p.x, p.y, ring) < 1e-4;
+    return pointInRingXY(p.x, p.y, ring) || ringDistToPoint(p, ring) < 0.01;
   }
   function bboxesOverlap(a, b) {
     return a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY;
   }
-  function bboxGapSq(a, b) {
-    let dx = a.minX - b.maxX;
-    if (dx < 0) { const dx2 = b.minX - a.maxX; dx = dx2 > 0 ? dx2 : 0; }
-    let dy = a.minY - b.maxY;
-    if (dy < 0) { const dy2 = b.minY - a.maxY; dy = dy2 > 0 ? dy2 : 0; }
-    return dx * dx + dy * dy;
+  // Bounding-box prune for `ringsOverlap`. Two rings whose vertices sit within the
+  // 0.01 m `pointInOrOnRing` tolerance still count as touching even when their bboxes
+  // are apart, so the prune must be padded by that same tolerance.
+  function bboxesOverlapWithin(a, b, tolerance) {
+    return a.minX - tolerance <= b.maxX && b.minX - tolerance <= a.maxX &&
+      a.minY - tolerance <= b.maxY && b.minY - tolerance <= a.maxY;
   }
   function ringsOverlap(r1, r2) {
     if (pointInOrOnRing(r1[0], r2) || pointInOrOnRing(r2[0], r1)) return true;
@@ -186,12 +200,24 @@
     return best;
   }
   // Minimum edge-to-edge distance between two polygon rings (0 if touching/overlapping).
+  // Kept identical to the original engine: `Math.hypot`, same order, same early exit.
   function ringDist(r1, r2) {
-    const d2 = ringDistSq(r1, r2, true, 0);
-    return d2 === 0 ? 0 : Math.sqrt(d2);
+    if (pointInRing(r1[0], r2) || pointInRing(r2[0], r1)) return 0;
+    let best = Infinity;
+    for (let i = 0; i < r1.length; i++) {
+      const a = r1[i], b = r1[(i + 1) % r1.length];
+      for (let j = 0; j < r2.length; j++) {
+        const c = r2[j], d = r2[(j + 1) % r2.length];
+        const dd = segSegDist(a, b, c, d);
+        if (dd < best) best = dd;
+        if (best === 0) return 0;
+      }
+    }
+    return best;
   }
-  // Exact predicate `ringDist(r1, r2) <= threshold` with fast vertex-pair accept and early exit.
-  // Boundary margin (1e-9 m) falls back to exact `ringDist` so FP rounding can never flip a decision.
+  // Exact predicate `ringDist(r1, r2) <= threshold`. The squared-distance scan only
+  // decides when the answer is clear by at least 1e-9 m; anything near the boundary
+  // re-runs the original `ringDist` so FP rounding can never flip a join.
   function ringDistLeq(r1, r2, b1, b2, threshold, threshMinusSq, threshPlusSq) {
     const p0 = r1[0], q0 = r2[0];
     const vx = p0.x - q0.x, vy = p0.y - q0.y;
@@ -202,20 +228,14 @@
     if (d2 > threshPlusSq) return false;
     return ringDist(r1, r2) <= threshold;
   }
-  function ringDistToPointSq(px, py, ring) {
-    if (pointInRingXY(px, py, ring)) return 0;
+  function ringDistToPoint(p, ring) {
+    if (pointInRing(p, ring)) return 0;
     let best = Infinity;
-    const n = ring.length;
-    for (let i = 0; i < n; i++) {
-      const a = ring[i], b = ring[i + 1 === n ? 0 : i + 1];
-      const d = pointSegDistSq(px, py, a.x, a.y, b.x, b.y);
+    for (let i = 0; i < ring.length; i++) {
+      const d = pointSegDist(p, ring[i], ring[(i + 1) % ring.length]);
       if (d < best) best = d;
     }
     return best;
-  }
-  function ringDistToPoint(p, ring) {
-    const d2 = ringDistToPointSq(p.x, p.y, ring);
-    return d2 === 0 ? 0 : Math.sqrt(d2);
   }
 
   // ---------- Ring buffer contour (audit/display aid — no psak math depends on it) ----------
@@ -235,14 +255,13 @@
     const f = new Float64Array(nx * ny);
     const rn = ring.length;
     const rx = new Float64Array(rn), ry = new Float64Array(rn);
-    const abx = new Float64Array(rn), aby = new Float64Array(rn), invLen2 = new Float64Array(rn);
+    const abx = new Float64Array(rn), aby = new Float64Array(rn), len2s = new Float64Array(rn);
     for (let k = 0; k < rn; k++) {
       const a = ring[k], b = ring[k + 1 === rn ? 0 : k + 1];
       rx[k] = a.x; ry[k] = a.y;
       const ex = b.x - a.x, ey = b.y - a.y;
       abx[k] = ex; aby[k] = ey;
-      const l2 = ex * ex + ey * ey;
-      invLen2[k] = l2 === 0 ? 0 : 1 / l2;
+      len2s[k] = ex * ex + ey * ey;
     }
     const skipBound = dist + 2 * cell;
     const skipBoundSq = skipBound * skipBound;
@@ -286,17 +305,16 @@
         if (insideRing) {
           f[rowOff + i] = -dist;
         } else {
-          let best2 = Infinity;
+          let bestD = Infinity;
           for (let k = 0; k < rn; k++) {
             const ax = rx[k], ay = ry[k];
-            const inv = invLen2[k];
-            let t = inv === 0 ? 0 : ((px - ax) * abx[k] + (py - ay) * aby[k]) * inv;
+            const l2 = len2s[k];
+            let t = l2 === 0 ? 0 : ((px - ax) * abx[k] + (py - ay) * aby[k]) / l2;
             if (t < 0) t = 0; else if (t > 1) t = 1;
-            const ddx = px - (ax + t * abx[k]), ddy = py - (ay + t * aby[k]);
-            const d2 = ddx * ddx + ddy * ddy;
-            if (d2 < best2) best2 = d2;
+            const d = Math.hypot(px - (ax + t * abx[k]), py - (ay + t * aby[k]));
+            if (d < bestD) bestD = d;
           }
-          f[rowOff + i] = Math.sqrt(best2) - dist;
+          f[rowOff + i] = bestD - dist;
         }
       }
     }
@@ -310,6 +328,17 @@
     let nextCap = 256;
     let nextPt = new Int32Array(nextCap);
     nextPt.fill(-1);
+    // `nextPt[a] = b` must go through this helper: `getH`/`getV` may grow (reallocate)
+    // `nextPt` while the right-hand id is being computed, and a direct indexed assignment
+    // would then write into the discarded array and silently drop the contour link.
+    function setNext(from, to) { nextPt[from] = to; }
+    function growNextPt() {
+      const grown = new Int32Array(nextCap * 2);
+      grown.fill(-1);
+      grown.set(nextPt);
+      nextPt = grown;
+      nextCap *= 2;
+    }
     function getH(idx, pax, pay, pbx, pby, va, vb) {
       let id = hIdx[idx];
       if (id < 0) {
@@ -317,13 +346,7 @@
         const t = va / (va - vb);
         pts.push({ x: pax + (pbx - pax) * t, y: pay + (pby - pay) * t });
         hIdx[idx] = id;
-        if (id >= nextCap) {
-          const grown = new Int32Array(nextCap * 2);
-          grown.fill(-1);
-          grown.set(nextPt);
-          nextPt = grown;
-          nextCap *= 2;
-        }
+        if (id >= nextCap) growNextPt();
       }
       return id;
     }
@@ -334,44 +357,38 @@
         const t = va / (va - vb);
         pts.push({ x: pax + (pbx - pax) * t, y: pay + (pby - pay) * t });
         vIdx[idx] = id;
-        if (id >= nextCap) {
-          const grown = new Int32Array(nextCap * 2);
-          grown.fill(-1);
-          grown.set(nextPt);
-          nextPt = grown;
-          nextCap *= 2;
-        }
+        if (id >= nextCap) growNextPt();
       }
       return id;
     }
     for (let j = 0; j < ny - 1; j++) {
-      const py0 = y0 + j * cell, py1 = py0 + cell;
+      const py0 = y0 + j * cell, py1 = y0 + (j + 1) * cell;
       const r0 = j * nx, r1 = r0 + nx;
       for (let i = 0; i < nx - 1; i++) {
         const vA = f[r0 + i], vB = f[r0 + i + 1], vC = f[r1 + i + 1], vD = f[r1 + i];
         const code = (vA < 0 ? 1 : 0) | (vB < 0 ? 2 : 0) | (vC < 0 ? 4 : 0) | (vD < 0 ? 8 : 0);
         if (code === 0 || code === 15) continue;
-        const px0 = x0 + i * cell, px1 = px0 + cell;
+        const px0 = x0 + i * cell, px1 = x0 + (i + 1) * cell;
         switch (code) {
-          case 1: nextPt[getH(r0 + i, px0, py0, px1, py0, vA, vB)] = getV(r0 + i, px0, py0, px0, py1, vA, vD); break;
-          case 2: nextPt[getV(r0 + i + 1, px1, py0, px1, py1, vB, vC)] = getH(r0 + i, px0, py0, px1, py0, vA, vB); break;
-          case 4: nextPt[getH(r1 + i, px0, py1, px1, py1, vD, vC)] = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC); break;
-          case 8: nextPt[getV(r0 + i, px0, py0, px0, py1, vA, vD)] = getH(r1 + i, px0, py1, px1, py1, vD, vC); break;
-          case 14: nextPt[getV(r0 + i, px0, py0, px0, py1, vA, vD)] = getH(r0 + i, px0, py0, px1, py0, vA, vB); break;
-          case 13: nextPt[getH(r0 + i, px0, py0, px1, py0, vA, vB)] = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC); break;
-          case 11: nextPt[getV(r0 + i + 1, px1, py0, px1, py1, vB, vC)] = getH(r1 + i, px0, py1, px1, py1, vD, vC); break;
-          case 7: nextPt[getH(r1 + i, px0, py1, px1, py1, vD, vC)] = getV(r0 + i, px0, py0, px0, py1, vA, vD); break;
-          case 3: nextPt[getV(r0 + i + 1, px1, py0, px1, py1, vB, vC)] = getV(r0 + i, px0, py0, px0, py1, vA, vD); break;
-          case 12: nextPt[getV(r0 + i, px0, py0, px0, py1, vA, vD)] = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC); break;
-          case 6: nextPt[getH(r1 + i, px0, py1, px1, py1, vD, vC)] = getH(r0 + i, px0, py0, px1, py0, vA, vB); break;
-          case 9: nextPt[getH(r0 + i, px0, py0, px1, py0, vA, vB)] = getH(r1 + i, px0, py1, px1, py1, vD, vC); break;
+          case 1: { const pAB = getH(r0 + i, px0, py0, px1, py0, vA, vB); const pDA = getV(r0 + i, px0, py0, px0, py1, vA, vD); setNext(pAB, pDA); break; }
+          case 2: { const pBC = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC); const pAB = getH(r0 + i, px0, py0, px1, py0, vA, vB); setNext(pBC, pAB); break; }
+          case 4: { const pCD = getH(r1 + i, px0, py1, px1, py1, vD, vC); const pBC = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC); setNext(pCD, pBC); break; }
+          case 8: { const pDA = getV(r0 + i, px0, py0, px0, py1, vA, vD); const pCD = getH(r1 + i, px0, py1, px1, py1, vD, vC); setNext(pDA, pCD); break; }
+          case 14: { const pDA = getV(r0 + i, px0, py0, px0, py1, vA, vD); const pAB = getH(r0 + i, px0, py0, px1, py0, vA, vB); setNext(pDA, pAB); break; }
+          case 13: { const pAB = getH(r0 + i, px0, py0, px1, py0, vA, vB); const pBC = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC); setNext(pAB, pBC); break; }
+          case 11: { const pBC = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC); const pCD = getH(r1 + i, px0, py1, px1, py1, vD, vC); setNext(pBC, pCD); break; }
+          case 7: { const pCD = getH(r1 + i, px0, py1, px1, py1, vD, vC); const pDA = getV(r0 + i, px0, py0, px0, py1, vA, vD); setNext(pCD, pDA); break; }
+          case 3: { const pBC = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC); const pDA = getV(r0 + i, px0, py0, px0, py1, vA, vD); setNext(pBC, pDA); break; }
+          case 12: { const pDA = getV(r0 + i, px0, py0, px0, py1, vA, vD); const pBC = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC); setNext(pDA, pBC); break; }
+          case 6: { const pCD = getH(r1 + i, px0, py1, px1, py1, vD, vC); const pAB = getH(r0 + i, px0, py0, px1, py0, vA, vB); setNext(pCD, pAB); break; }
+          case 9: { const pAB = getH(r0 + i, px0, py0, px1, py0, vA, vB); const pCD = getH(r1 + i, px0, py1, px1, py1, vD, vC); setNext(pAB, pCD); break; }
           case 5: {
             const pAB = getH(r0 + i, px0, py0, px1, py0, vA, vB);
             const pBC = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC);
             const pCD = getH(r1 + i, px0, py1, px1, py1, vD, vC);
             const pDA = getV(r0 + i, px0, py0, px0, py1, vA, vD);
-            if ((vA + vB + vC + vD) < 0) { nextPt[pAB] = pBC; nextPt[pCD] = pDA; }
-            else { nextPt[pAB] = pDA; nextPt[pCD] = pBC; }
+            if ((vA + vB + vC + vD) < 0) { setNext(pAB, pBC); setNext(pCD, pDA); }
+            else { setNext(pAB, pDA); setNext(pCD, pBC); }
             break;
           }
           case 10: {
@@ -379,8 +396,8 @@
             const pBC = getV(r0 + i + 1, px1, py0, px1, py1, vB, vC);
             const pCD = getH(r1 + i, px0, py1, px1, py1, vD, vC);
             const pDA = getV(r0 + i, px0, py0, px0, py1, vA, vD);
-            if ((vA + vB + vC + vD) < 0) { nextPt[pDA] = pAB; nextPt[pBC] = pCD; }
-            else { nextPt[pBC] = pAB; nextPt[pDA] = pCD; }
+            if ((vA + vB + vC + vD) < 0) { setNext(pDA, pAB); setNext(pBC, pCD); }
+            else { setNext(pBC, pAB); setNext(pDA, pCD); }
             break;
           }
         }
@@ -457,12 +474,22 @@
     const labels = new Array(n).fill(-1);
     if (n === 0) return labels;
 
-    const cellSize = Math.max(threshold, 25);
-    const invCell = 1 / cellSize;
+    // The cell size must be strictly LARGER than the threshold. Two bboxes within
+    // `threshold` then always land in the same cell or in 8-adjacent cells, even when a
+    // coordinate sitting exactly on a cell edge rounds the index off by one. With
+    // `cellSize === threshold`, `Math.floor(x * (1 / cellSize))` and `Math.floor(x /
+    // cellSize)` disagree by a whole cell at some exact boundaries (x = 3392 m is cell 99
+    // versus 100 for a 33.92 m cell), which can put a near pair two cells apart.
+    const cellSize = Math.max(threshold, 25) * (1 + 1e-7);
     const threshMinus = Math.max(0, threshold - 1e-9);
     const threshPlus = threshold + 1e-9;
     const threshMinusSq = threshMinus * threshMinus;
     const threshPlusSq = threshPlus * threshPlus;
+    // Bbox-gap prune bounds. The cheap squared screen keeps the common cases fast; only a
+    // gap within 1e-6 m of the threshold pays for `Math.hypot(dx, dy) > threshold`, which
+    // is the pre-optimization decision verbatim.
+    const threshSureSq = Math.max(0, threshold - 1e-6) * Math.max(0, threshold - 1e-6);
+    const threshScreenSq = (threshold + 1e-6) * (threshold + 1e-6);
 
     const parent = new Int32Array(n);
     const rank = new Uint8Array(n);
@@ -485,8 +512,8 @@
       bMaxX[i] = bb.maxX; bMaxY[i] = bb.maxY;
       const p0 = b.ring[0];
       p0x[i] = p0.x; p0y[i] = p0.y;
-      const x0 = Math.floor(bb.minX * invCell), x1 = Math.floor(bb.maxX * invCell);
-      const y0 = Math.floor(bb.minY * invCell), y1 = Math.floor(bb.maxY * invCell);
+      const x0 = Math.floor(bb.minX / cellSize), x1 = Math.floor(bb.maxX / cellSize);
+      const y0 = Math.floor(bb.minY / cellSize), y1 = Math.floor(bb.maxY / cellSize);
       if (x0 < gxMin) gxMin = x0; if (x1 > gxMax) gxMax = x1;
       if (y0 < gyMin) gyMin = y0; if (y1 > gyMax) gyMax = y1;
     }
@@ -505,10 +532,10 @@
       let totalEntries = 0;
       for (let k = 0; k < incCount; k++) {
         const i = includedIdx[k];
-        const x0 = Math.floor(bMinX[i] * invCell) - gxMin;
-        const x1 = Math.floor(bMaxX[i] * invCell) - gxMin;
-        const y0 = Math.floor(bMinY[i] * invCell) - gyMin;
-        const y1 = Math.floor(bMaxY[i] * invCell) - gyMin;
+        const x0 = Math.floor(bMinX[i] / cellSize) - gxMin;
+        const x1 = Math.floor(bMaxX[i] / cellSize) - gxMin;
+        const y0 = Math.floor(bMinY[i] / cellSize) - gyMin;
+        const y1 = Math.floor(bMaxY[i] / cellSize) - gyMin;
         for (let cy = y0; cy <= y1; cy++) {
           const row = cy * gridW;
           for (let cx = x0; cx <= x1; cx++) {
@@ -523,10 +550,10 @@
       const items = new Int32Array(totalEntries);
       for (let k = 0; k < incCount; k++) {
         const i = includedIdx[k];
-        const x0 = Math.floor(bMinX[i] * invCell) - gxMin;
-        const x1 = Math.floor(bMaxX[i] * invCell) - gxMin;
-        const y0 = Math.floor(bMinY[i] * invCell) - gyMin;
-        const y1 = Math.floor(bMaxY[i] * invCell) - gyMin;
+        const x0 = Math.floor(bMinX[i] / cellSize) - gxMin;
+        const x1 = Math.floor(bMaxX[i] / cellSize) - gxMin;
+        const y0 = Math.floor(bMinY[i] / cellSize) - gyMin;
+        const y1 = Math.floor(bMaxY[i] / cellSize) - gyMin;
         for (let cy = y0; cy <= y1; cy++) {
           const row = cy * gridW;
           for (let cx = x0; cx <= x1; cx++) {
@@ -564,10 +591,12 @@
             let dx = iMinX - bMaxX[j];
             if (dx < 0) { const dx2 = bMinX[j] - iMaxX; dx = dx2 > 0 ? dx2 : 0; }
             const dxSq = dx * dx;
-            if (dxSq > threshPlusSq) continue;
+            if (dxSq > threshScreenSq) continue;
             let dy = iMinY - bMaxY[j];
             if (dy < 0) { const dy2 = bMinY[j] - iMaxY; dy = dy2 > 0 ? dy2 : 0; }
-            if (dxSq + dy * dy > threshPlusSq) continue;
+            const gapSq = dxSq + dy * dy;
+            if (gapSq > threshScreenSq) continue;
+            if (gapSq > threshSureSq && Math.hypot(dx, dy) > threshold) continue;
             const vx = ix0 - p0x[j], vy = iy0 - p0y[j];
             let linked = vx * vx + vy * vy <= threshMinusSq;
             if (!linked) {
@@ -618,10 +647,12 @@
               let dx = iMinX - bMaxX[j];
               if (dx < 0) { const dx2 = bMinX[j] - iMaxX; dx = dx2 > 0 ? dx2 : 0; }
               const dxSq = dx * dx;
-              if (dxSq > threshPlusSq) continue;
+              if (dxSq > threshScreenSq) continue;
               let dy = iMinY - bMaxY[j];
               if (dy < 0) { const dy2 = bMinY[j] - iMaxY; dy = dy2 > 0 ? dy2 : 0; }
-              if (dxSq + dy * dy > threshPlusSq) continue;
+              const gapSq = dxSq + dy * dy;
+              if (gapSq > threshScreenSq) continue;
+              if (gapSq > threshSureSq && Math.hypot(dx, dy) > threshold) continue;
               const vx = ix0 - p0x[j], vy = iy0 - p0y[j];
               let linked = vx * vx + vy * vy <= threshMinusSq;
               if (!linked) {
@@ -657,10 +688,12 @@
             let dx = iMinX - bMaxX[j];
             if (dx < 0) { const dx2 = bMinX[j] - iMaxX; dx = dx2 > 0 ? dx2 : 0; }
             const dxSq = dx * dx;
-            if (dxSq > threshPlusSq) continue;
+            if (dxSq > threshScreenSq) continue;
             let dy = iMinY - bMaxY[j];
             if (dy < 0) { const dy2 = bMinY[j] - iMaxY; dy = dy2 > 0 ? dy2 : 0; }
-            if (dxSq + dy * dy > threshPlusSq) continue;
+            const gapSq = dxSq + dy * dy;
+            if (gapSq > threshScreenSq) continue;
+            if (gapSq > threshSureSq && Math.hypot(dx, dy) > threshold) continue;
             const vx = ix0 - p0x[j], vy = iy0 - p0y[j];
             let linked = vx * vx + vy * vy <= threshMinusSq;
             if (!linked) {
@@ -696,8 +729,8 @@
       const key = (cx, cy) => cx + ':' + cy;
       for (let k = 0; k < incCount; k++) {
         const i = includedIdx[k];
-        const x0 = Math.floor(bMinX[i] * invCell), x1 = Math.floor(bMaxX[i] * invCell);
-        const y0 = Math.floor(bMinY[i] * invCell), y1 = Math.floor(bMaxY[i] * invCell);
+        const x0 = Math.floor(bMinX[i] / cellSize), x1 = Math.floor(bMaxX[i] / cellSize);
+        const y0 = Math.floor(bMinY[i] / cellSize), y1 = Math.floor(bMaxY[i] / cellSize);
         for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) {
           const ck = key(cx, cy);
           let arr = grid.get(ck);
@@ -713,8 +746,8 @@
         const iMinX = bMinX[i], iMinY = bMinY[i], iMaxX = bMaxX[i], iMaxY = bMaxY[i];
         const ix0 = p0x[i], iy0 = p0y[i];
         const bi = buildings[i];
-        const x0 = Math.floor((iMinX - threshold) * invCell), x1 = Math.floor((iMaxX + threshold) * invCell);
-        const y0 = Math.floor((iMinY - threshold) * invCell), y1 = Math.floor((iMaxY + threshold) * invCell);
+        const x0 = Math.floor((iMinX - threshold) / cellSize), x1 = Math.floor((iMaxX + threshold) / cellSize);
+        const y0 = Math.floor((iMinY - threshold) / cellSize), y1 = Math.floor((iMaxY + threshold) / cellSize);
         for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) {
           const arr = grid.get(key(cx, cy));
           if (!arr) continue;
@@ -728,10 +761,12 @@
             let dx = iMinX - bMaxX[j];
             if (dx < 0) { const dx2 = bMinX[j] - iMaxX; dx = dx2 > 0 ? dx2 : 0; }
             const dxSq = dx * dx;
-            if (dxSq > threshPlusSq) continue;
+            if (dxSq > threshScreenSq) continue;
             let dy = iMinY - bMaxY[j];
             if (dy < 0) { const dy2 = bMinY[j] - iMaxY; dy = dy2 > 0 ? dy2 : 0; }
-            if (dxSq + dy * dy > threshPlusSq) continue;
+            const gapSq = dxSq + dy * dy;
+            if (gapSq > threshScreenSq) continue;
+            if (gapSq > threshSureSq && Math.hypot(dx, dy) > threshold) continue;
             const vx = ix0 - p0x[j], vy = iy0 - p0y[j];
             let linked = vx * vx + vy * vy <= threshMinusSq;
             if (!linked) {
@@ -1481,6 +1516,8 @@
     const threshPlus = threshold + 1e-9;
     const threshMinusSq = threshMinus * threshMinus;
     const threshPlusSq = threshPlus * threshPlus;
+    const threshSureSq = Math.max(0, threshold - 1e-6) * Math.max(0, threshold - 1e-6);
+    const threshScreenSq = (threshold + 1e-6) * (threshold + 1e-6);
 
     const rootGapSq = bvhNodeGapSq(bvhA, 0, bvhB, 0);
     if (rootGapSq > threshPlusSq) return false;
@@ -1504,10 +1541,12 @@
             let dx = iMinX - bvhB.bMaxX[ib];
             if (dx < 0) { const dx2 = bvhB.bMinX[ib] - iMaxX; dx = dx2 > 0 ? dx2 : 0; }
             const dxSq = dx * dx;
-            if (dxSq > threshPlusSq) continue;
+            if (dxSq > threshScreenSq) continue;
             let dy = iMinY - bvhB.bMaxY[ib];
             if (dy < 0) { const dy2 = bvhB.bMinY[ib] - iMaxY; dy = dy2 > 0 ? dy2 : 0; }
-            if (dxSq + dy * dy > threshPlusSq) continue;
+            const gapSq = dxSq + dy * dy;
+            if (gapSq > threshScreenSq) continue;
+            if (gapSq > threshSureSq && Math.hypot(dx, dy) > threshold) continue;
             const vx = ix0 - bvhB.p0x[ib], vy = iy0 - bvhB.p0y[ib];
             if (vx * vx + vy * vy <= threshMinusSq) return true;
             const bj = buildings[bvhB.order[ib]];
@@ -1615,7 +1654,10 @@
             const d2 = ringDistSq(bi.ring, bj.ring, overlap, 0);
             if (d2 < bestSq || (bestI < 0 && d2 <= bestSq)) {
               const d = d2 === 0 ? 0 : Math.sqrt(d2);
-              if (d <= upperBound && d < bestExact) {
+              // 1e-9 m tolerance on the cap: the returned gap is re-measured below with the
+              // original `ringDist`, so a pair sitting exactly on `upperBound` must not be
+              // dropped by the squared fast path's last-ulp rounding.
+              if (d <= upperBound + 1e-9 && d < bestExact) {
                 bestExact = d;
                 bestI = idxI;
                 bestJ = idxJ;
@@ -2492,7 +2534,7 @@
         for (let index = 0; index < cityModels.length; index++) {
           if (chosen.has(index)) continue;
           const candidate = cityModels[index];
-          if (bboxesOverlap(cBox, candidate.bbox) && ringsOverlap(current.ring, candidate.ring)) {
+          if (bboxesOverlapWithin(cBox, candidate.bbox, 0.01) && ringsOverlap(current.ring, candidate.ring)) {
             chosen.add(index);
             queue.push(index);
           }
@@ -2555,7 +2597,7 @@
           for (let index = 0; index < cityModels.length; index++) {
             if (inGroup ? inGroup.has(index) : index === sole) continue;
             const candidate = cityModels[index];
-            if (bboxesOverlap(redrawBox, candidate.bbox) && ringsOverlap(redrawRing, candidate.ring)) {
+            if (bboxesOverlapWithin(redrawBox, candidate.bbox, 0.01) && ringsOverlap(redrawRing, candidate.ring)) {
               unions.push([sole, index]);
             }
           }
@@ -2825,10 +2867,10 @@
         if (selectedIndices.has(index)) return;
         const mBox = model.bbox;
         const overlaps = selectedClosures.some((closure) => closure.indices.some((chosen) =>
-          bboxesOverlap(cityModels[chosen].bbox, mBox) && ringsOverlap(cityModels[chosen].ring, model.ring)));
+          bboxesOverlapWithin(cityModels[chosen].bbox, mBox, 0.01) && ringsOverlap(cityModels[chosen].ring, model.ring)));
         if (overlaps && overlapPolicy === 'no-join') warnings.push({ type: 'overlap-detected', text: 'Another city’s ribua overlaps this one. The selected no-join default keeps the cities separate; the two joining alternatives are available in rav settings.' });
         const swallowed = techumPolygons.some((region, ri) =>
-          bboxesOverlap(mBox, techumBoxes[ri]) && model.ring.every((point) => pointInOrOnRing(point, region)));
+          bboxesOverlapWithin(mBox, techumBoxes[ri], 0.01) && model.ring.every((point) => pointInOrOnRing(point, region)));
         if (swallowed) warnings.push({ type: 'ir-muvlaas', text: 'Another complete city lies inside this techum. Its route-specific ir muvla’at continuation is not represented by one universal permission polygon; check the destination with a rav.' });
       });
       if (overlapPolicy === 'join-no-redraw' && selectedClosures.some((closure) => closure.indices.length > 1)) warnings.push({ type: 'overlap-merge-no-redraw', text: 'Overlapping city rectangles join without a new encompassing redraw (R’ Shlomo Miller). The green and pink results remain stepped unions of the original rectangles.' });
