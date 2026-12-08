@@ -1,0 +1,256 @@
+{
+  "note": "Captured from master:js/geometry.js. Distances are JS doubles printed with shortest round-trip precision; the tests compare them with Object.is, so a one-ulp change fails.",
+  "masterCommit": "c05205b625fd4d3240da25296d8d0119797d0146",
+  "diagonalCornerGaps": [
+    {
+      "label": "70 2/3 amos (ibur ha'ir)",
+      "thresholdM": 33.92,
+      "cases": [
+        {
+          "dx": 2.713599997,
+          "dy": 33.811281771862504,
+          "ringDistM": 33.92,
+          "joined": true
+        },
+        {
+          "dx": 6.105599997,
+          "dy": 33.36597141814747,
+          "ringDistM": 33.92,
+          "joined": true
+        },
+        {
+          "dx": 9.497599997000002,
+          "dy": 32.563200000875,
+          "ringDistM": 33.92,
+          "joined": true
+        },
+        {
+          "dx": 12.889599997000001,
+          "dy": 31.375541619505753,
+          "ringDistM": 33.92,
+          "joined": true
+        },
+        {
+          "dx": 19.673599997,
+          "dy": 27.631790806208013,
+          "ringDistM": 33.92000000000001,
+          "joined": false
+        },
+        {
+          "dx": 23.065599997000003,
+          "dy": 24.870554814446614,
+          "ringDistM": 33.92,
+          "joined": true
+        },
+        {
+          "dx": 29.849599997000002,
+          "dy": 16.11110734925125,
+          "ringDistM": 33.92,
+          "joined": true
+        },
+        {
+          "dx": 32.223999997,
+          "dy": 10.591516614410997,
+          "ringDistM": 33.92000000000001,
+          "joined": false
+        }
+      ]
+    },
+    {
+      "label": "141 1/3 amos (two-city merge)",
+      "thresholdM": 67.84,
+      "cases": [
+        {
+          "dx": 5.427199997,
+          "dy": 67.62256354348423,
+          "ringDistM": 67.84,
+          "joined": true
+        },
+        {
+          "dx": 12.211199997,
+          "dy": 66.73194283574597,
+          "ringDistM": 67.84,
+          "joined": true
+        },
+        {
+          "dx": 18.995199997001006,
+          "dy": 65.12640000087471,
+          "ringDistM": 67.84,
+          "joined": true
+        },
+        {
+          "dx": 25.779199997000003,
+          "dy": 62.751083237779056,
+          "ringDistM": 67.84,
+          "joined": true
+        },
+        {
+          "dx": 32.563199997001,
+          "dy": 59.513894226099126,
+          "ringDistM": 67.84,
+          "joined": true
+        },
+        {
+          "dx": 39.347199997000004,
+          "dy": 55.26358161028005,
+          "ringDistM": 67.84000000000002,
+          "joined": false
+        },
+        {
+          "dx": 52.91519999700001,
+          "dy": 42.45288222579818,
+          "ringDistM": 67.84,
+          "joined": true
+        },
+        {
+          "dx": 64.447999997,
+          "dy": 21.18303321969469,
+          "ringDistM": 67.84,
+          "joined": true
+        }
+      ]
+    },
+    {
+      "label": "2000 amos (techum)",
+      "thresholdM": 960,
+      "cases": [
+        {
+          "dx": 76.799999997001,
+          "dy": 956.9230690084029,
+          "ringDistM": 960,
+          "joined": true
+        },
+        {
+          "dx": 172.79999999700198,
+          "dy": 944.3199457816382,
+          "ringDistM": 960,
+          "joined": true
+        },
+        {
+          "dx": 268.799999997,
+          "dy": 921.600000000875,
+          "ringDistM": 960,
+          "joined": true
+        },
+        {
+          "dx": 364.799999997001,
+          "dy": 887.9870269334953,
+          "ringDistM": 960,
+          "joined": true
+        },
+        {
+          "dx": 460.79999999699993,
+          "dy": 842.1777484609557,
+          "ringDistM": 960,
+          "joined": true
+        },
+        {
+          "dx": 556.799999997,
+          "dy": 782.031815211722,
+          "ringDistM": 960,
+          "joined": true
+        },
+        {
+          "dx": 748.7999999970001,
+          "dy": 600.7483333347606,
+          "ringDistM": 960,
+          "joined": true
+        },
+        {
+          "dx": 911.999999997,
+          "dy": 299.7599039322504,
+          "ringDistM": 960,
+          "joined": true
+        }
+      ]
+    }
+  ],
+  "horizontalGridCellJoins": {
+    "note": "Two 10x10 m squares, the left one ending exactly at k*33.92 and the right one exactly 33.92 m further right. k = 1..64 crosses 64 flat-grid cell boundaries; \"1\" means one cluster (joined), \"0\" means two.",
+    "thresholdM": 33.92,
+    "bitmap": "1110010000000001111111111111110000000000000000000000000000010000",
+    "reciprocalVsDivisionMismatchKs": [7, 11, 14, 15, 17, 22, 25, 27, 28, 30, 34, 37, 44, 47, 50, 53, 54, 56, 57, 60, 63]
+  },
+  "fiveMmCityRectangles": {
+    "note": "Two 9-house towns whose squared city rectangles are 5 mm apart (0.005 m). The buildings are 5 mm apart at the closest edges, above the 141 1/3-amah merge for this scaled amah, so only the 1 cm ringsOverlap tolerance joins the rectangles.",
+    "amahM": 0.00001,
+    "overlapPolicy": "join-no-redraw",
+    "gapM": 0.005,
+    "expected": {
+      "mode": "city",
+      "clusterCount": 2,
+      "qualifiedCount": 2,
+      "cityRegionCount": 2,
+      "techumRegionCount": 2,
+      "warningTypes": ["overlap-merge-no-redraw"],
+      "cityRegions": [
+        [
+          [0, 0],
+          [3.001, 0],
+          [3.001, 3.001],
+          [0, 3.001]
+        ],
+        [
+          [3.006, 0],
+          [6.007, 0],
+          [6.007, 3.001],
+          [3.006, 3.001]
+        ]
+      ],
+      "techumRegions": [
+        [
+          [-0.020707, -0.020707],
+          [3.021707, -0.020707],
+          [3.021707, 3.021707],
+          [-0.020707, 3.021707]
+        ],
+        [
+          [2.985293, -0.020707],
+          [6.027707, -0.020707],
+          [6.027707, 3.021707],
+          [2.985293, 3.021707]
+        ]
+      ]
+    }
+  },
+  "auditBuffers": {
+    "100x10m-with-33.92m-buffer": {
+      "ring": [
+        [0, 0],
+        [100, 0],
+        [100, 10],
+        [0, 10]
+      ],
+      "bufferM": 33.92,
+      "loopCount": 1,
+      "pointCounts": [286],
+      "sha256": "92c4a557366bd2c301aaa8fbade0223e89d29db5ba1740ca977a25f1f3236319"
+    },
+    "10x10m-with-33.92m-buffer": {
+      "ring": [
+        [0, 0],
+        [10, 0],
+        [10, 10],
+        [0, 10]
+      ],
+      "bufferM": 33.92,
+      "loopCount": 1,
+      "pointCounts": [180],
+      "sha256": "d906f37cb75f978848104f65723dc44372761fe43ed1715953cb88dd5e5c7b9f"
+    },
+    "L-shape-with-33.92m-buffer": {
+      "ring": [
+        [0, 0],
+        [20, 0],
+        [20, 5],
+        [12, 5],
+        [12, 12],
+        [0, 12]
+      ],
+      "bufferM": 33.92,
+      "loopCount": 1,
+      "pointCounts": [196],
+      "sha256": "f5d16ef50d74f7fde26bdb49a71aa7635c06b7019941907484007bebe39ba338"
+    }
+  }
+}
