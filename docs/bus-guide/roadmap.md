@@ -1,27 +1,28 @@
 # Current Status, In-Flight Work & Step-by-Step Plan
 
-*Verified as of **2026-11-30** against `master` commit `68e93f0`, GitHub PRs/issues for `isaacweber613/techum-shabbos-calculator`, `TECHUM-SPEC.md` (rev. 18.2), `HALACHA-AUDIT.md` (rev. 18), `RAV-REVIEW-PACKET.md`, and `TODO.md`.*
+*Verified as of **2026-12-08** against `master` commit `dcbe94b`, GitHub PRs/issues for `isaacweber613/techum-shabbos-calculator`, `TECHUM-SPEC.md` (rev. 18.2), `HALACHA-AUDIT.md` (rev. 18), `RAV-REVIEW-PACKET.md`, and `TODO.md`.*
 
 ---
 
 ## 1. Verified Current State (Live & Working)
 
-- **Latest commit on `master`:** `68e93f0` (`Slim down AGENTS.md to active rules and facts`), immediately after PR `#79` (`825b652`).
+- **Latest commit on `master`:** `dcbe94b` (`Perf: 86.6x faster halachic geometry engine with exact master parity (#80)`).
 - **Versions:** Package `1.5.6` · Engine `1.5.6 (2026-11-25)` · Spec `rev. 18.2`.
 - **Production:** Live at `https://tchumshabbos.com` (Cloudflare Worker `techum-shabbos-calculator`, D1 migrations `0001`–`0009` applied, R2 bucket `techum-buildings`, Cloudflare Access active on `/analytics*` and `/api/analytics*`).
 - **What is shipped and verified:**
   - Full end-to-end worldwide pipeline: Photon autocomplete + Nominatim geocode/reverse + coordinate parsing -> Overture Maps PMTiles via L1 IndexedDB & L2 R2 `0.02°` tile cache -> deterministic off-thread Web Worker engine (`js/geometry.js`) -> Leaflet map + answer card.
+  - **Geometry engine performance (PR `#80`, 2026-12-08):** 86.6× faster across the 7-workload benchmark suite (`16,349.7 ms` -> `188.9 ms`, `-98.8%`; `dense-urban-40k` `6,957.6 ms` -> `36.0 ms`, `193.3×`) with exact output parity (`Math.hypot` kept on final distance paths behind margined squared prefilters, flat ibur grid with division indexing, 1 cm overlap-prune padding, SHA-256 baseline digests, and 111 boundary regression checks).
   - All executable halachic rules through spec rev. 18.2: 70⅔-amah ibur chaining, true-width 4×4-amah dwelling filter, 141⅓-amah two-city merges, SA HaRav 398:12 three-villages merges (all triples, deterministic), shape-aware ribua (`>=94%` rectangle, `<=1°` trapezoid, else true north), house-measured bow/hole masks with provisional no-fill and reviewer endpoints, three-valued overlap policy (`no-join`, `join-no-redraw`, `join-redraw`), post-ribua karpef, 4004×4004-amah rotatable open-field/eruv-techumin point square (`#76`), *ir muvla'at* detection, validated enclosures & zero-house joining perimeters, and clean single-outline `unionOutline` map rendering.
   - Design 10 ("Clear Answer") UI overhaul + audit mode + mobile map-key polish (PRs `#62`, `#76`–`#79`).
   - Exports: fixed `1228 px` (`2×2` Static Maps @ `2x` = `2456 px`, single Google attribution line) PNG & PDF (PRs `#69`, `#70`, `#72`), plus KML, KMZ, GeoJSON, and deterministic replay snapshots.
-  - Operations: Pacific-day `30` map-load & `30` static-export caps (PRs `#63`, `#67`, `#68`), Telegram alerts on quota exhaustion & feedback reports (PR `#65`), private feedback inbox (`/analytics-feedback`) with screenshot markup, private analytics (`/analytics`), and 14 automated test suites including `162` spec-traced golden checks (+ `5` pending).
+  - Operations: Pacific-day `30` map-load & `30` static-export caps (PRs `#63`, `#67`, `#68`), Telegram alerts on quota exhaustion & feedback reports (PR `#65`), private feedback inbox (`/analytics-feedback`) with screenshot markup, private analytics (`/analytics`), and 16 automated test suites including `162` spec-traced golden checks (+ `5` pending), `111` geometry boundary checks, and SHA-256 equivalence digests.
 
 ---
 
 ## 2. Open Pull Requests, Issues & Branches
 
 ### Open GitHub Issues
-- **None** (0 open issues as of 2026-11-30).
+- **None** (0 open issues as of 2026-12-08).
 
 ### Open Pull Requests (3)
 

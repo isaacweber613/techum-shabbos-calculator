@@ -28,6 +28,10 @@
 ├── AGENTS.md / CLAUDE.md       # Agent rules and shipping workflow
 ├── TODO.md                     # Remaining benchmark parity & data-quality backlog
 ├── LICENSE                     # PolyForm Noncommercial 1.0.0
+├── bench/
+│   ├── baseline.md             # Recorded before/after benchmark suite results (16,349.7 ms -> 188.9 ms, 86.6x)
+│   ├── run-bench.js            # CLI benchmark runner (`node bench/run-bench.js --runs=3`)
+│   └── workloads.js            # 7 deterministic synthetic metro/suburban/bow/audit workloads
 ├── benchmarks/
 │   └── woodbourne-vaad-2023.json # Fingerprinted Va'ad Le'Tchum Shabbos 2023 Woodbourne PDF vector fixture
 ├── css/
@@ -54,7 +58,7 @@
 ├── scripts/
 │   ├── build-static.mjs        # Copies explicit public files + css/js/he into dist/
 │   └── generate-agent-index.mjs# Generates/checks docs/agent-index/*.md
-├── tests/                      # 14 automated test files (geometry, spec-golden, app, worker, SEO, perf)
+├── tests/                      # 16 automated test files + fixtures/ (SHA-256 digests, boundary cases) + lib/
 └── worker/                     # Cloudflare Worker TypeScript backend (10 modules)
 ```
 
@@ -106,8 +110,8 @@
 
 ### Client Modules (`js/`)
 
-#### `js/geometry.js` (`window.TechumGeo` / CommonJS `module.exports`, ~1,739 lines)
-Pure, zero-dependency halachic math engine. Runs both in the browser Web Worker and directly in Node tests.
+#### `js/geometry.js` (`window.TechumGeo` / CommonJS `module.exports`, ~3,218 lines)
+Pure, zero-dependency halachic math engine (accelerated 86.6× in PR `#80` with exact master output parity). Runs both in the browser Web Worker and directly in Node tests.
 - **`AMOS`**: Halachic constant table (`JOIN: 70⅔`, `JOIN2: 141⅓`, `KARPEF: 70⅔`, `TECHUM: 2000`, `BOW: 4000`, `MIL12: 24000`, `PERSON: 4`).
 - **`makeProjection(lat0, lon0)`**: Returns `{ toXY(lat, lon), toLatLon(x, y), mPerDegLat }` using local true-north metric scaling with antimeridian `wrapLon`.
 - **`runPipeline(buildings, settings, pin)`**: Master deterministic entry point. Executes rotation -> `clusterBuildings` -> `buildClusters` -> `annotateCityQualification` -> fixed-point `mergeCities` + `threeVillages` -> `deriveSquaring` + `concavityWarnings` (`pocketMask`) -> overlap policy (`no-join` / `join-no-redraw` / `join-redraw`) -> home selection -> `karpef` -> `2000`-amah techum + `12-mil` -> *ir muvla'at* detection. Returns `{ mode, eruvPointMode, calculationStatus, cityRegions, karpefRegions, techumRegions, mil12Regions, clusters, qualificationClusters, squaring, concavityRegions, concavityAudit, warnings, thresholds, engineTimings, ... }`.
@@ -178,12 +182,14 @@ Production Design 10 ("Clear Answer") progressive UI layer. On `DOMContentLoaded
 
 ### Automated Test Suites (`tests/`)
 
-All 14 test suites run via `npm test`:
+All 16 test suites run via `npm test`:
 
 | Test File | What It Verifies |
 |---|---|
 | `tests/spec-golden.test.js` | **162 spec-traced checks (+ 5 pending)** tied to exact `TECHUM-SPEC.md` line numbers with hand-computed constants |
 | `tests/geometry.test.js` | Canonical Gemara/SA shapes (circle, rotated rectangle, trapezoid, ibur chains, 141⅓ merges, three villages, bow/hole masks, overlap policies, karpef, point mode, determinism, `dataFrontier`, `unionOutline`) |
+| `tests/geometry-edge-cases.test.js` | **111 explicit boundary regressions** (`tests/fixtures/geometry-edge-cases.json`) covering `70⅔`, `141⅓`, and `2000` amos diagonals, 64 flat-grid cell boundaries, 5 mm city-rectangle overlap tolerance, and audit buffers |
+| `tests/optimization-equivalence.test.js` | Exact output parity against `tests/fixtures/baseline-digests.json` (SHA-256 digests of all 7 benchmark workloads via `tests/lib/canonical-snapshot.js`); supports `--compare-master` live diff |
 | `tests/woodbourne-benchmark.test.js` | Integrity, topology, and containment checks on the fingerprinted 2023 Va'ad Woodbourne PDF vector fixture |
 | `tests/app.test.js` | `data.js` classification/subtypes/confidence/splitting/retries, `settings.js` profiles/migrations, `kml.js` KML/KMZ/GeoJSON, UI contracts in `index.html`/`main.js`/`design-experience.js` |
 | `tests/map-export-layout.test.js` | `staticMapPlan` 2x2 tile layout, attribution box geometry, SVG viewBox normalization, export captions |

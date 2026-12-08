@@ -35,7 +35,8 @@
 | **Run static local dev** | `node serve.mjs` | Serves `http://localhost:4173`; proxies `/api/buildings` to production; writes local analytics to `data/analytics-events.jsonl` |
 | **Apply local D1 migrations** | `npx wrangler d1 migrations apply techum-analytics --local` | Required once before `npm run cf:dev` |
 | **Run full Worker locally** | `npm run cf:dev` | Builds `dist/` and starts `wrangler dev --local` |
-| **Run full test suite** | `npm test` | Regenerates `docs/agent-index/` and runs all 14 Node/TS test files (including `tests/geometry.test.js` and `tests/spec-golden.test.js`) |
+| **Run full test suite** | `npm test` | Regenerates `docs/agent-index/` and runs all 16 Node/TS test files (including `tests/geometry.test.js`, `tests/geometry-edge-cases.test.js`, `tests/spec-golden.test.js`, and `tests/optimization-equivalence.test.js`) |
+| **Benchmark geometry engine** | `node bench/run-bench.js --runs=3` | Measures the 7-workload halachic geometry & audit-buffer benchmark suite (`bench/baseline.md`) |
 | **Check agent index freshness** | `npm run agent:index:check` | Verifies `docs/agent-index/*.md` matches `git ls-files` |
 | **Typecheck Worker** | `npm run typecheck` | Runs `wrangler types worker-configuration.d.ts && tsc --noEmit` |
 | **Build static assets** | `npm run build` | Regenerates agent index (`prebuild`) and copies explicit public files into `dist/` |
@@ -55,7 +56,7 @@ Load only the file relevant to your current task:
 | **[codebase-map.md](codebase-map.md)** | Full annotated directory tree, all HTML pages and HTTP/cron entry points, module-by-module symbol & function reference |
 | **[decisions.md](decisions.md)** | Architectural Decision Records (ADRs), halachic & engineering invariants ("NEVER break these"), and subtle traps |
 | **[access-and-ops.md](access-and-ops.md)** | Services & dashboards map, env vars/secrets inventory (names only, never values), local dev/test runbook, deploy/rollback steps, common failure fixes |
-| **[roadmap.md](roadmap.md)** | Verified state as of 2026-11-30, open PRs (`#60`, `#71`, `#61`), known bugs & tech debt, prioritized step-by-step continuation plan |
+| **[roadmap.md](roadmap.md)** | Verified state as of 2026-12-08, open PRs (`#60`, `#71`, `#61`), known bugs & tech debt, prioritized step-by-step continuation plan |
 | **[READ-THIS-LAST.md](READ-THIS-LAST.md)** | Candid orientation: the 5 most fragile parts of the codebase, biggest time-wasting pitfalls, and a "first 5 minutes" pre-edit checklist |
 
 ## Existing Authoritative Project Docs

@@ -85,19 +85,22 @@ For local secrets when running `wrangler dev`, create a gitignored `.dev.vars` f
 
 ### Running Tests & Verification Checks
 ```bash
-# Full suite (regenerates docs/agent-index/ + runs all 14 test suites)
+# Full suite (regenerates docs/agent-index/ + runs all 16 test suites)
 npm test
 
 # Individual high-signal suites
-node tests/spec-golden.test.js          # 162 spec-traced checks + 5 pending
-node tests/geometry.test.js             # Canonical Gemara/SA shapes
-node tests/app.test.js                  # Classification, settings, KML, UI contracts
-node tests/woodbourne-benchmark.test.js # 2023 Va'ad Woodbourne fixture
+node tests/spec-golden.test.js              # 162 spec-traced checks + 5 pending
+node tests/geometry.test.js                 # Canonical Gemara/SA shapes
+node tests/geometry-edge-cases.test.js      # 111 threshold, grid-cell, overlap & buffer regressions
+node tests/optimization-equivalence.test.js # SHA-256 parity across 7 workloads (add --compare-master for live diff)
+node tests/app.test.js                      # Classification, settings, KML, UI contracts
+node tests/woodbourne-benchmark.test.js     # 2023 Va'ad Woodbourne fixture
+node bench/run-bench.js --runs=3            # 7-workload geometry engine performance benchmark
 
 # Worker TypeScript & Cloudflare validation
-npm run typecheck                       # wrangler types + tsc --noEmit
-npm run agent:index:check               # Confirm docs/agent-index/ is clean
-npm run cf:dry-run                      # Build dist/ + dry-run deploy bundle
+npm run typecheck                           # wrangler types + tsc --noEmit
+npm run agent:index:check                   # Confirm docs/agent-index/ is clean
+npm run cf:dry-run                          # Build dist/ + dry-run deploy bundle
 ```
 
 ---

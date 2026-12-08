@@ -39,7 +39,7 @@ If you are picking up **Techum Shabbos Calculator** cold, read this candid note 
 3. **Hidden browser pane freezing screenshots/zoom:** When automating Chrome verification, if the browser pane is hidden, `requestAnimationFrame` suspends and Leaflet zoom/screenshot calls time out even though JS evaluation still works. Keep the pane visible or verify geometry via DOM/SVG bounding boxes.
 4. **Assuming `designtest/` is live or `serve.mjs` is production:** `designtest/` is excluded from `dist/` and 301-redirects to `/` in production (`tests/seo.test.js` enforces this). `serve.mjs` is local-only and proxies `/api/buildings` to production; test Worker routes with `npm run cf:dev` or unit tests.
 5. **Forgetting `html2canvas` Leaflet SVG normalization:** Any change to Leaflet overlay rendering or screenshot capture (PNG, PDF, or feedback modal) must preserve `normalizedLeafletSvgViewBox` / `window.TechumNormalizeMapClone`, or exported boundaries will shift off the map.
-6. **Touching `js/geometry.js` without testing input-order determinism:** Always shuffle building order or run `tests/spec-golden.test.js` + `tests/geometry.test.js`; subtle iteration-order bugs in merges or overlaps have bitten before (rev. 17).
+6. **Touching `js/geometry.js` without testing determinism and ULP parity:** Always run `tests/spec-golden.test.js`, `tests/geometry.test.js`, `tests/geometry-edge-cases.test.js`, and `tests/optimization-equivalence.test.js`. Subtle iteration-order bugs (rev. 17) and replacing `Math.hypot` with squared distances on final boundary comparisons (1-ULP mismatch fixed in PR `#80`) can silently flip city joins.
 
 ---
 
@@ -51,7 +51,7 @@ If you are picking up **Techum Shabbos Calculator** cold, read this candid note 
    npm test
    npm run typecheck
    ```
-   Confirm all 14 test suites (including `162` spec-golden checks) and TypeScript checks are green before making changes.
+   Confirm all 16 test suites (including `162` spec-golden checks, `111` geometry boundary checks, and SHA-256 equivalence digests) and TypeScript checks are green before making changes.
 3. **If touching halachic logic or classification:** Read the relevant section of `TECHUM-SPEC.md` and `tests/spec-golden.test.js` *first*. Plan your append-only rev note and hand-computed golden test before editing `js/geometry.js`, `js/data.js`, or `js/settings.js`.
 4. **If touching UI or Worker routes:** Search `docs/agent-index/` (`routes.md`, `modules.md`, `schema.md`) instead of grepping blindly; check `js/design-experience.js` if modifying `#results` or settings controls in `index.html`/`js/main.js`.
 5. **Before shipping:** Bump `?v=` cache tags in `index.html` for any edited client asset, re-run `npm test && npm run typecheck && npm run cf:dry-run`, verify `git diff --check`, merge to `master`, deploy via `npm run cf:deploy`, and smoke-test live on `https://tchumshabbos.com`.
