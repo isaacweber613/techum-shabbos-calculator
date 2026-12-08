@@ -83,15 +83,15 @@ Exact measurement command:
 node bench/run-bench.js --runs=3
 ```
 
-Median of 3 runs (after 1 warmup) on Node `v24.22.1`, re-measured after the exact-arithmetic parity pass (`Math.hypot` in the final distance path, master-identical bbox-gap prune, exact audit contours):
+Median of 3 runs (after 1 warmup) on Node `v24.22.1`, re-measured after the exact-arithmetic parity pass (`Math.hypot` in the final distance path, master-identical bbox-gap prune, exact audit contours). Run-to-run variance on this machine is about ±5%; the suite total stays under 200 ms.
 
 | Workload | Buildings | Before (ms) | After (ms) | Speedup | Reduction |
 |---|---:|---:|---:|---:|---:|
-| `dense-urban-40k` | 40,000 | 6,957.6 | 28.4 | **245.0×** | -99.6% |
-| `mixed-metro-40k` | 40,000 | 3,159.7 | 54.4 | **58.1×** | -98.3% |
-| `concave-multitown-17k` | 16,628 | 1,999.6 | 26.9 | **74.3×** | -98.7% |
-| `diagonal-river-12k` | 12,500 | 2,044.0 | 7.8 | **262.1×** | -99.6% |
-| `suburban-join-redraw-12k` | 11,952 | 1,843.2 | 34.1 | **54.1×** | -98.1% |
-| `large-bow-town-5k` | 4,477 | 187.2 | 3.8 | **49.3×** | -98.0% |
-| `audit-buffer-200` | 200 | 158.5 | 19.4 | **8.2×** | -87.8% |
-| **SUITE TOTAL** | — | **16,349.7** | **174.8** | **93.5×** | **-98.9%** |
+| `dense-urban-40k` | 40,000 | 6,957.6 | 36.0 | **193.3×** | -99.5% |
+| `mixed-metro-40k` | 40,000 | 3,159.7 | 52.6 | **60.1×** | -98.3% |
+| `concave-multitown-17k` | 16,628 | 1,999.6 | 31.4 | **63.7×** | -98.4% |
+| `diagonal-river-12k` | 12,500 | 2,044.0 | 7.5 | **272.5×** | -99.6% |
+| `suburban-join-redraw-12k` | 11,952 | 1,843.2 | 38.0 | **48.5×** | -97.9% |
+| `large-bow-town-5k` | 4,477 | 187.2 | 2.7 | **69.3×** | -98.6% |
+| `audit-buffer-200` | 200 | 158.5 | 20.6 | **7.7×** | -87.0% |
+| **SUITE TOTAL** | — | **16,349.7** | **188.9** | **86.6×** | **-98.8%** |
