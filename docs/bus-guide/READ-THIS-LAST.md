@@ -7,7 +7,7 @@ If you are picking up **Techum Shabbos Calculator** cold, read this candid note 
 ## The 5 Most Fragile or Subtle Parts of This Codebase
 
 ### 1. Halachic Spec Discipline & Independent Golden Tests (`TECHUM-SPEC.md` + `tests/spec-golden.test.js`)
-- **`TECHUM-SPEC.md` is not background reading — it is the authoritative contract.** Every halachic default traces to a primary source and a dated append-only revision note (currently rev. 18.2).
+- **`TECHUM-SPEC.md` is not background reading — it is the authoritative contract.** Every halachic default traces to a primary source and a dated append-only revision note (currently rev. 18.5).
 - Never "simplify" a halachic rule or silently resolve one of the `5` `pend(...)` questions in `tests/spec-golden.test.js` based on guesswork. That is literally why PR `#61` was split: non-default-changing fixes shipped (`#66`, `#73`), while default-changing opinions stayed off `master` pending a rav.
 - In `tests/spec-golden.test.js`, thresholds are **intentionally hardcoded by hand from the spec** — never refactor them to read `G.AMOS`, or you destroy the test's ability to catch constant regressions.
 - Remember that `2,000` amos, `70⅔` amos, `141⅓` amos, and `4×4` amos **all scale from one amah**, and changing the amah or dwelling set can change city topology in **either direction** (results do not nest).
@@ -24,10 +24,10 @@ If you are picking up **Techum Shabbos Calculator** cold, read this candid note 
 
 ### 4. Data-Frontier Completeness & Honest "Incomplete" Labeling
 - Real metro areas (Monsey, Lakewood, Brooklyn) easily exceed 15,000–40,000 buildings. Never pretend a truncated fetch is an "inner/machmir bound" — a cut-off neighbor can flip a three-villages merge or city topology in **either direction** (`TECHUM-SPEC.md` rev. 18.1).
-- Whenever the building cap (`maxBuildings`, default `40,000`) stops expansion, the UI, dashed pink line, audit block, and exported PNG caption must all state **Incomplete**. Check open PR `#71` before changing anything in `dataFrontier()` or `calculate()`.
+- Whenever the building cap (`maxBuildings`, default `40,000`) stops expansion, the UI, dashed pink line, audit block, and exported PNG caption must all state **Incomplete**. Read spec revs. 18.1 and 18.5 before changing anything in `dataFrontier()` or `calculate()`.
 
 ### 5. Cloudflare Static Assets Routing + Access JWT Verification
-- `wrangler.jsonc` sets `html_handling: "auto-trailing-slash"` and `run_worker_first: true`. Rewriting `/foo` to `/foo.html` before calling `env.ASSETS.fetch` creates an infinite `307` redirect loop (live bug on `/corrections` right now — see PR `#60`). Always fetch the extensionless path (`/feedback`, `/corrections`).
+- `wrangler.jsonc` sets `html_handling: "auto-trailing-slash"` and `run_worker_first: true`. Rewriting `/foo` to `/foo.html` before calling `env.ASSETS.fetch` creates an infinite `307` redirect loop (this broke `/corrections` until PR `#60`). Always fetch the extensionless path (`/feedback`, `/corrections`).
 - Never trust `Cf-Access-Authenticated-User-Email` or other `Cf-Access-*` headers directly in the Worker; routes not covered by a Cloudflare Access app allow clients to forge them. Always use `accessEmail()` in `worker/access.ts`, which cryptographically verifies the RS256 Access JWT.
 
 ---
@@ -45,7 +45,7 @@ If you are picking up **Techum Shabbos Calculator** cold, read this candid note 
 
 ## Your First 5 Minutes Checklist (Before Any Edit)
 
-1. **Sync & orient:** Check `git status`, `git log -n 10 --oneline`, and open PRs (`gh pr list`) — especially `#60` and `#71` so you don't duplicate or collide with in-flight work.
+1. **Sync & orient:** Check `git status`, `git log -n 10 --oneline`, and open PRs (`gh pr list`) so you don't duplicate or collide with in-flight work.
 2. **Run the baseline gate:**
    ```bash
    npm test

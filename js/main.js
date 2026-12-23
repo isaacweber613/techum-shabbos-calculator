@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   const G = window.TechumGeo, D = window.TechumData, S = window.TechumSettings, K = window.TechumKML;
-  const ENGINE_VERSION = '1.5.6 (2026-11-25)';
+  const ENGINE_VERSION = '1.5.7 (2026-12-23)';
   const isSimplifiedDirection = /^(9|10)$/.test(document.documentElement.dataset.design || '');
 
   let settings = S.load();
@@ -732,6 +732,7 @@
     let bbox = bboxAround(state.pin, settings.fetchRadiusM);
     let iteration = 0;
     let expansionError = null;
+    let lookingPast = false; // this pass only checks past a finished line (G.partnerReach)
     while (true) {
       const fetchLabel = `Getting map buildings${iteration ? ` (area pass ${iteration + 1})` : ''}`;
       setCalculationStage('fetch', `${fetchLabel}…`);
@@ -756,6 +757,14 @@
         if (isStale()) return;
       } catch (e) {
         if (isStale()) return;
+        if (lookingPast) {
+          // The line was finished; only the look past it failed. Keep it, not marked incomplete,
+          // and say in the status that the wider area was not loaded.
+          expansionError = e;
+          perf.passes.push({ pass: iteration + 1, buildings: 0, fetchMs: performance.now() - fetchStarted,
+            prepMs: 0, engineMs: 0, engineStages: null, failed: true });
+          break;
+        }
         if (iteration > 0 && state.result) {
           // A completed, analyzed pass already exists. Keep it, flagged as incomplete like a
           // data limit (the town may continue beyond the loaded area), rather than discarding
@@ -781,8 +790,8 @@
       // analyzed pass and mark it as bounded instead of silently analyzing beyond the
       // configured safety limit (the old behavior reached 80k under a 60k cap).
       if (iteration > 0 && fetched.buildings.length > settings.maxBuildings) {
-        state.dataCapHit = true;
-        state.dataCapReason = 'buildings';
+        // A look past a finished line that is too big leaves that line as it was: finished.
+        if (!lookingPast) { state.dataCapHit = true; state.dataCapReason = 'buildings'; }
         perf.passes.push({ pass: iteration + 1, buildings: fetched.buildings.length, fetchMs,
           prepMs: 0, engineMs: 0, engineStages: null, skippedAtDataCap: true });
         break;
@@ -823,13 +832,18 @@
       // There is no halachic cap and no limit on the number of widenings; the building-count
       // data limit is the only stop, and the result is then marked incomplete.
       const needed = G.dataFrontier(state.result, state.proj, bbox, state.proj.toXY(state.pin.lat, state.pin.lon));
-      if (!needed) break;
+      // Nothing more is needed: look 2000 amos past the line once for a village that could still
+      // join the town. If that area is too big or fails to load, the finished result stands.
+      const further = needed || state.rawBuildings.length > settings.maxBuildings ? null
+        : G.partnerReach(state.result, state.proj, bbox);
+      if (!needed && !further) break;
       if (state.rawBuildings.length > settings.maxBuildings) {
         state.dataCapHit = true;
         state.dataCapReason = 'buildings';
         break;
       }
-      bbox = bboxUnionDeg(bbox, needed);
+      lookingPast = !needed;
+      bbox = bboxUnionDeg(bbox, needed || further);
       iteration++;
     }
     setCalculationStage('draw', 'Drawing and labeling the boundaries…');
@@ -912,8 +926,19 @@
       });
   }
 
+  // Lets the browser show the current step before the next one starts. A hidden tab draws no
+  // frames, so there the calculation goes on without waiting for one.
   function nextPaint() {
-    return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+    return new Promise((resolve) => {
+      if (document.hidden) { setTimeout(resolve, 0); return; }
+      const finish = () => {
+        document.removeEventListener('visibilitychange', onHide);
+        setTimeout(resolve, 0);
+      };
+      const onHide = () => { if (document.hidden) finish(); };
+      document.addEventListener('visibilitychange', onHide);
+      requestAnimationFrame(finish);
+    });
   }
 
   // A finished run hides the strip after a delay; a run that starts meanwhile must keep it.
