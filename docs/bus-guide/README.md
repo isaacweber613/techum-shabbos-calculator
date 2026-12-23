@@ -19,7 +19,7 @@
 | **Live production URL** | `https://tchumshabbos.com` (`www.tchumshabbos.com` 308-redirects to apex) |
 | **Repository** | `isaacweber613/techum-shabbos-calculator` (public, default branch `master`) |
 | **License** | PolyForm Noncommercial 1.0.0 (`LICENSE`) — free for noncommercial/religious use; commercial product sales prohibited |
-| **Current version** | Package `1.5.6` · Engine `1.5.6 (2026-11-25)` · Spec `rev. 18.2` |
+| **Current version** | Package `1.5.7` · Engine `1.5.7 (2026-12-23)` · Spec `rev. 18.5` |
 | **Primary users** | Laypeople (locked MB/Ashkenazi defaults + draft warnings) and rabbanim/*mumchim* (full shita drawer, audit layers, per-building overrides, snapshots, GIS/PDF exports) |
 | **Frontend stack** | Zero-bundler vanilla HTML/CSS/JS (classic scripts `window.Techum*`), Leaflet 1.9.4, Web Worker (`js/analysis-worker.js`), lazy-loaded `html2canvas` + `jsPDF` |
 | **Backend stack** | Single Cloudflare Worker (`worker/index.ts`, TypeScript), Static Assets (`dist/`), Cloudflare D1 (`techum-analytics`, migrations 0001–0009), Cloudflare R2 (`techum-buildings`), Cloudflare Access JWT verification |
@@ -56,7 +56,7 @@ Load only the file relevant to your current task:
 | **[codebase-map.md](codebase-map.md)** | Full annotated directory tree, all HTML pages and HTTP/cron entry points, module-by-module symbol & function reference |
 | **[decisions.md](decisions.md)** | Architectural Decision Records (ADRs), halachic & engineering invariants ("NEVER break these"), and subtle traps |
 | **[access-and-ops.md](access-and-ops.md)** | Services & dashboards map, env vars/secrets inventory (names only, never values), local dev/test runbook, deploy/rollback steps, common failure fixes |
-| **[roadmap.md](roadmap.md)** | Verified state as of 2026-12-08, open PRs (`#60`, `#71`, `#61`), known bugs & tech debt, prioritized step-by-step continuation plan |
+| **[roadmap.md](roadmap.md)** | Verified state as of 2026-12-23, how PRs `#60`, `#71` and `#61` ended, known bugs & tech debt, prioritized step-by-step continuation plan |
 | **[READ-THIS-LAST.md](READ-THIS-LAST.md)** | Candid orientation: the 5 most fragile parts of the codebase, biggest time-wasting pitfalls, and a "first 5 minutes" pre-edit checklist |
 
 ## Existing Authoritative Project Docs

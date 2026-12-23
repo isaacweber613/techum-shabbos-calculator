@@ -226,7 +226,7 @@ test('audit map and city-status controls use the correct merge stage', () => {
   assert.match(html, /Six mapped footprints are only a provisional fallback/);
   assert.doesNotMatch(html, /City threshold: 6 houses/);
   for (const asset of ['style.css', 'geometry.js', 'data.js', 'settings.js', 'map-export.js', 'main.js']) {
-    assert.match(html, new RegExp(asset.replace('.', '\\.') + '\\?v=(?:202607(?:14-(?:2|3)|15-[1-6]|20-1)|2026100[56]-[12]|20261023-[12]|20261109-[12]|20261110-[12]|20261125-[6-8]|2026112[67]-[1-9]|20261207-[1-9])'));
+    assert.match(html, new RegExp(asset.replace('.', '\\.') + '\\?v=(?:202607(?:14-(?:2|3)|15-[1-6]|20-1)|2026100[56]-[12]|20261023-[12]|20261109-[12]|20261110-[12]|20261125-[6-8]|2026112[67]-[1-9]|20261207-[1-9]|202612(?:2[3-9]|3[01])-[1-9])'));
   }
 });
 
@@ -573,7 +573,8 @@ test('the loader widens until dataFrontier asks for nothing, with only the build
   const experience = fs.readFileSync(path.join(__dirname, '..', 'js', 'design-experience.js'), 'utf8');
   assert.doesNotMatch(main, /maxExpandIterations|neededExpansion/);
   assert.equal('maxExpandIterations' in S.DEFAULTS, false);
-  assert.match(main, /const needed = G\.dataFrontier\(state\.result, state\.proj, bbox, state\.proj\.toXY\(state\.pin\.lat, state\.pin\.lon\)\);\s*if \(!needed\) break;/);
+  assert.match(main, /const needed = G\.dataFrontier\(state\.result, state\.proj, bbox, state\.proj\.toXY\(state\.pin\.lat, state\.pin\.lon\)\);/);
+  assert.match(main, /if \(!needed && !further\) break;/);
   assert.match(main, /Incomplete — stopped after \$\{state\.rawBuildings\.length\} buildings/);
   assert.match(main, /\.\.\.\(state\.dataCapHit \? \{ dashArray: '10 7' \} : \{\}\)/);
   assert.match(main, /INCOMPLETE: the map data ran out/);
@@ -639,11 +640,82 @@ const pendingTests = [];
     .catch((e) => { console.error('FAIL  ' + name + ' — ' + e.message); process.exitCode = 1; }));
 }
 
+// The whole widening loop, main.js calculate, with the map data and the engine stubbed. `wants` is
+// what dataFrontier asks for after each pass and `past` what partnerReach asks for; `loads` is the
+// building count of each load, or 'fail'.
+{
+  const main = fs.readFileSync(path.join(__dirname, '..', 'js', 'main.js'), 'utf8');
+  const source = main.slice(main.indexOf('  async function calculate(forceFresh) {'), main.indexOf('  function renderPerformanceReport(perf) {'));
+  const union = main.slice(main.indexOf('  function bboxUnionDeg(a, b) {'), main.indexOf('  async function calculate(forceFresh) {'));
+  const run = async ({ loads, wants = [], past = [] }) => {
+    const out = { fetches: 0, status: '' };
+    const area = (n) => ({ south: -n, west: -n, north: n, east: n });
+    const ctx = {
+      state: { pin: { lat: 41, lon: -74 }, rawBuildings: [], result: null }, activeCalculationId: 0,
+      settings: { fetchRadiusM: 1200, maxBuildings: 40000 }, isSimplifiedDirection: true, performance, setInterval, clearInterval,
+      document: { getElementById: () => ({ getAttribute: () => 'false', hidden: false }) },
+      D: { fetchBuildingsCached: async () => {
+        const n = loads[out.fetches++];
+        if (n === 'fail') throw new Error('map data busy');
+        return { buildings: Array.from({ length: n }, () => 0) };
+      } },
+      G: { makeProjection: () => ({ toXY: () => ({ x: 0, y: 0 }) }), dataFrontier: () => wants.shift() || null, partnerReach: () => past.shift() || null },
+      S: { effectiveProfile: () => 'mishna-berura', diffFromDefaults: () => ({}) }, bboxAround: () => area(1),
+      nextPaint: async () => {}, setStatus: (text) => { out.status = text; }, techumBounds: () => null, map: {},
+      recompute: async () => { ctx.state.result = { mode: 'city', from: ctx.state.rawBuildings.length }; },
+    };
+    for (const name of ['setRetryVisible', 'finishCalculationProgress', 'setCalculationStage', 'prepareBuildings',
+      'reviewPinPlacementCandidate', 'render', 'renderPerformanceReport', 'track']) ctx[name] = () => {};
+    await vm.runInNewContext(`${union}\n(${source.trim().replace(/\n    \/\/ Overture releases are immutable[\s\S]*$/, '\n  }')})()`, ctx);
+    return { fetches: out.fetches, from: ctx.state.result.from, incomplete: ctx.state.dataCapHit, status: out.status };
+  };
+  const a = { south: -2, west: -2, north: 2, east: 2 };
+  const name = 'after a finished line the loader looks past it once more: a wider load replaces the result; one over the building limit or one that fails keeps the finished line, not marked incomplete; a line that is not finished is still marked incomplete';
+  pendingTests.push(Promise.all([
+    run({ loads: [900, 1200], past: [a] }), run({ loads: [900, 40001], past: [a] }), run({ loads: [900, 'fail'], past: [a] }),
+    run({ loads: [900, 1200, 40001], past: [a], wants: [null, a] }), run({ loads: [900, 40001], wants: [a] }), run({ loads: [900, 'fail'], wants: [a] }),
+  ]).then(([wider, tooBig, failed, grew, unfinished, unfinishedFailed]) => {
+    assert.deepEqual(wider, { fetches: 2, from: 1200, incomplete: false, status: '' });
+    assert.deepEqual(tooBig, { fetches: 2, from: 900, incomplete: false, status: '' });
+    assert.deepEqual([failed.from, failed.incomplete], [900, false]);
+    assert.match(failed.status, /^Done — .*Could not load the wider area the city may extend into \(map data busy\)/);
+    assert.deepEqual([grew.fetches, grew.from, grew.incomplete], [3, 1200, true], 'a town that grew and needs more is not finished');
+    assert.deepEqual([unfinished.from, unfinished.incomplete], [900, true]);
+    assert.deepEqual([unfinishedFailed.from, unfinishedFailed.incomplete], [900, true]);
+    passed++; console.log('  ok  ' + name);
+  }).catch((e) => { console.error('FAIL  ' + name + ' — ' + e.message); process.exitCode = 1; }));
+}
+
 test('typed coordinates go to that point, not to a street named after the numbers', () => {
   const point = D.parseCoordinates('39.5, -117.0');
   assert.deepEqual([point.lat, point.lon], [39.5, -117]);
   assert.deepEqual([D.parseCoordinates('41.117991 -74.059432').lon], [-74.059432]);
   for (const text of ['117 Main Street', '95, 20', '12, 200', 'Monsey']) assert.equal(D.parseCoordinates(text), null, text);
 });
+
+pendingTests.push((async () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'js', 'main.js'), 'utf8');
+  const src = main.slice(main.indexOf('  function nextPaint() {'), main.indexOf('  // A finished run hides the strip'));
+  const listeners = new Set();
+  const document = { hidden: true, addEventListener: (_, fn) => listeners.add(fn), removeEventListener: (_, fn) => listeners.delete(fn) };
+  let frame = null;
+  const nextPaint = vm.runInNewContext(`(${src.trim()})`, { document, setTimeout, Promise, requestAnimationFrame: (fn) => { frame = fn; } });
+  const inTime = (promise) => Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error('still waiting for a frame')), 1000))]);
+  await inTime(nextPaint()); // already hidden: does not ask for a frame
+  assert.equal(frame, null);
+  document.hidden = false;
+  const hiddenWhileWaiting = nextPaint();
+  assert.equal(typeof frame, 'function', 'a visible tab waits for its frame');
+  document.hidden = true;
+  for (const fn of [...listeners]) fn();
+  await inTime(hiddenWhileWaiting);
+  assert.equal(listeners.size, 0);
+  document.hidden = false;
+  const visible = nextPaint();
+  frame();
+  await inTime(visible);
+  assert.equal(listeners.size, 0);
+  passed++; console.log('  ok  a calculation goes on in a hidden tab, which draws no frames');
+})().catch((e) => { console.error('FAIL  a calculation goes on in a hidden tab — ' + e.message); process.exitCode = 1; }));
 
 Promise.all(pendingTests).then(() => console.log(`\n${passed} app tests passed`));

@@ -771,7 +771,8 @@ const homeOf = (r) => (r && r.homeCluster >= 0 ? r.clusters[r.homeCluster].house
 {
   // The app's widening loop (main.js calculate) on a made-up map: each pass loads every building
   // whose centre is in the loaded box, runs the engine, and adds the box dataFrontier asks for,
-  // until it asks for nothing. The app has no pass limit; 40 here only keeps a bug from hanging.
+  // until it asks for nothing; with `look`, it then looks once more past the line (partnerReach),
+  // as the app does. The app has no pass limit; 40 here only keeps a bug from hanging.
   const proj = G.makeProjection(41, -74);
   const toDegrees = (b) => {
     const pts = [[b.minX, b.minY], [b.maxX, b.minY], [b.maxX, b.maxY], [b.minX, b.maxY]].map(([x, y]) => proj.toLatLon(x, y));
@@ -782,13 +783,13 @@ const homeOf = (r) => (r && r.homeCluster >= 0 ? r.clusters[r.homeCluster].house
     const g = proj.toLatLon((b.bbox.minX + b.bbox.maxX) / 2, (b.bbox.minY + b.bbox.maxY) / 2);
     return g.lat >= deg.south && g.lat <= deg.north && g.lon >= deg.west && g.lon <= deg.east;
   };
-  const widen = (world, pin, startM) => {
+  const widen = (world, pin, startM, settings = S, look = false) => {
     let loaded = toDegrees({ minX: pin.x - startM, maxX: pin.x + startM, minY: pin.y - startM, maxY: pin.y + startM });
     const passes = [];
     for (let pass = 1; pass <= 40; pass++) {
-      const result = G.runPipeline(world.filter((b) => centreIn(loaded, b)), S, pin);
+      const result = G.runPipeline(world.filter((b) => centreIn(loaded, b)), settings, pin);
       passes.push(result);
-      const more = G.dataFrontier(result, proj, loaded, pin);
+      const more = G.dataFrontier(result, proj, loaded, pin) || (look && G.partnerReach(result, proj, loaded));
       if (!more) return { result, passes };
       loaded = { south: Math.min(loaded.south, more.south), north: Math.max(loaded.north, more.north),
         west: Math.min(loaded.west, more.west), east: Math.max(loaded.east, more.east) };
@@ -823,6 +824,47 @@ const homeOf = (r) => (r && r.homeCluster >= 0 ? r.clusters[r.homeCluster].house
   assert('rev18.1: each three-villages join records the round it was made in (the villages above join in round 1)',
     villageRuns[2].result.warnings.filter((w) => w.type === 'three-villages').every((w) => w.round === 1),
     JSON.stringify(villageRuns[2].result.warnings.filter((w) => w.type === 'three-villages').map((w) => w.round)));
+  // Spec rev. 18.5 (§1.5 step 6, joining rules only). Home town H: 6 houses, walls x [0, 50],
+  // y [0, 30], techum (no karpef) x [-960, 1010], y [-960, 990]. Neighbour N is one L of 56 houses:
+  // a row at y [500, 510] from x 0 to 1410, then a column at x [1400, 1410] down to y -300 (30 m
+  // gaps, < 33.92 m; the L's chord is under 1920 m). N is 470 m from H, so nothing joins them by
+  // distance. From the app's 1200 m start only the row up to x 1205 is loaded; its square stays at
+  // y >= 500 and misses H. N's whole square is x [0, 1410], y [-300, 510], which holds H, so under
+  // the joint redraw they are one city x [0, 1410], y [-300, 510], techum x [-960, 2370],
+  // y [-1260, 1470]. Under no-join H keeps its own techum and nothing more is loaded.
+  const bend = town6(0, 0);
+  for (let i = 0; i <= 35; i++) bend.push(box(i * 40, 500, i * 40 + 10, 510));
+  for (let j = 1; j <= 20; j++) bend.push(box(1400, 500 - 40 * j, 1410, 510 - 40 * j));
+  const redraw = { ...S, overlapPolicy: 'join-redraw' };
+  const bendRuns = [1200, 2000, 3000].map((startM) => widen(bend, { x: 5, y: 5 }, startM, redraw));
+  assert('rev18.5: under joint redraw a town reaching into the techum is loaded whole, so from 1200, 2000 and 3000 m its square joins the home town: techum x [-960, 2370], y [-1260, 1470]',
+    bendRuns.every(({ result }) => result && sameSpan(span(result.techumRegions.flat()), { minX: -960, maxX: 2370, minY: -1260, maxY: 1470 })) &&
+      sameSpan(span(bendRuns[0].passes[0].techumRegions.flat()), { minX: -960, maxX: 1010, minY: -960, maxY: 990 }),
+    JSON.stringify(bendRuns.map(({ result, passes }) => ({ span: result && span(result.techumRegions.flat()), passes: passes.length }))));
+  const bendApart = widen(bend, { x: 5, y: 5 }, 1200);
+  assert('rev18.5: under no-join the same map keeps the home town\'s own techum x [-960, 1010], y [-960, 990] and loads nothing more',
+    bendApart.passes.length === 1 && sameSpan(span(bendApart.result.techumRegions.flat()), { minX: -960, maxX: 1010, minY: -960, maxY: 990 }),
+    JSON.stringify({ passes: bendApart.passes.length, span: span(bendApart.result.techumRegions.flat()) }));
+  // Spec rev. 18.5, every profile (§1.4). H: 6 houses, walls x [0, 50], y [0, 30], techum
+  // x [-960, 1010]. Middle village M: a row of 23 houses, x [110, 1000], y [500, 510], 474 m from H.
+  // Outer village O: a row of 6 houses, x [1060, 1270], y [0, 10], 1010 m from H and 494 m from M.
+  // M lowered between them leaves 60 m (<= 67.84) on each side, so all three are one town of 35
+  // houses: walls x [0, 1270], y [0, 510], techum x [-960, 2230], y [-960, 1470]. From the app's
+  // 1200 m start only 4 of O's houses are loaded, too few for a village, and O lies past H's
+  // techum, so without the look past the line H ends alone. The look reaches x 1970.
+  const cut = town6(0, 0);
+  for (let i = 0; i < 23; i++) cut.push(box(110 + 40 * i, 500, 120 + 40 * i, 510));
+  for (let i = 0; i < 6; i++) cut.push(box(1060 + 40 * i, 0, 1070 + 40 * i, 10));
+  const cutRuns = [1200, 2000, 3000].map((startM) => widen(cut, { x: 5, y: 5 }, startM, S, true));
+  const cutBlind = widen(cut, { x: 5, y: 5 }, 1200);
+  assert('rev18.5: an outer village cut off by the loaded edge is found by looking 2000 amos past the line: from 1200, 2000 and 3000 m one town of 35 houses, techum x [-960, 2230], y [-960, 1470]; without the look only the 6 home houses',
+    cutRuns.every(({ result }) => result && homeOf(result) === 35 && has(result, 'three-villages') &&
+      sameSpan(span(result.techumRegions.flat()), { minX: -960, maxX: 2230, minY: -960, maxY: 1470 })) &&
+      homeOf(cutBlind.result) === 6,
+    JSON.stringify([...cutRuns, cutBlind].map(({ result, passes }) => ({ home: homeOf(result), span: span(result.techumRegions.flat()), passes: passes.length }))));
+  const farm = widen([box(0, 0, 10, 10)], { x: 5, y: 5 }, 1200);
+  assert('rev18.5: a lone house has no town to join, so nothing is looked for past its line',
+    farm.result.mode !== 'city' && G.partnerReach(farm.result, proj, toDegrees({ minX: -1, maxX: 1, minY: -1, maxY: 1 })) === null);
   // Rule 2, by hand on a result: home town of parts h, m, p, walls x [0, 950], y [0, 30]; p
   // (x [900, 950]) joined it by three villages. Loaded: x [-1500, 2500], y [-1500, 1500], which
   // holds the town's walls + 33.92 + 960 m with the 127.84 m margin. Town N, x [1800, 2600], is

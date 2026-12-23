@@ -21,7 +21,7 @@
 ├── package.json                # Scripts & Worker runtime deps (pmtiles, @mapbox/vector-tile, pbf)
 ├── serve.mjs                   # Zero-dependency local dev server (http://localhost:4173)
 ├── analytics.mjs               # Local JSONL analytics store & aggregator used by serve.mjs
-├── TECHUM-SPEC.md              # HALACHIC SOURCE OF TRUTH (rev. 18.2, append-only)
+├── TECHUM-SPEC.md              # HALACHIC SOURCE OF TRUTH (rev. 18.5, append-only)
 ├── HALACHA-AUDIT.md            # Spec-vs-implementation conformance audit (rev. 18)
 ├── RAV-REVIEW-PACKET.md        # Concise decision table & review workflow for a rav/mumcheh
 ├── CLOUDFLARE-DEPLOY.md        # Cloudflare account, Access, D1, R2, and release runbook
@@ -76,7 +76,7 @@
 | `/he/` | `he/index.html` | Public | Hebrew (RTL) explainer linking to calculator |
 | `/analytics` | `analytics.html` | Access-protected | Private dashboard reading `GET /api/analytics` |
 | `/analytics-feedback` | `feedback.html` | Access-protected | Private feedback inbox (`/feedback` 302-redirects here; Worker serves `/feedback` asset internally) |
-| `/corrections` | `corrections.html` | Access-protected | Private pending building-corrections review UI *(Note: currently affected by a 307 loop in `worker/index.ts` — see PR #60 in `roadmap.md`)* |
+| `/corrections` | `corrections.html` | Access-protected | Private pending building-corrections review UI |
 | `/404.html` | `404.html` | Public | Custom 404 page |
 
 ### Worker HTTP & Cron Entry Points (`worker/index.ts`)
@@ -119,6 +119,7 @@ Pure, zero-dependency halachic math engine (accelerated 86.6× in PR `#80` with 
 - **`bufferRing(ring, dist, cellM)`**: Marching-squares contour of `70⅔`-amah reach around a building (used for audit rings).
 - **`unionOutline(regions)`**: Merges co-oriented overlapping rectangles (`rectUnionLoops`) into clean boundary loops (with holes) for **map display only**; underlying data and exports remain separate regions.
 - **`dataFrontier(result, proj, loaded, pin)`**: Returns whether the loaded lat/lon bbox covers all required margins around candidate towns and the pin's building (spec rev. 18.1), plus the next target bbox if incomplete.
+- **`partnerReach(result, proj, loaded)`**: After a finished line, the drawn techum plus 2000 amos if that is not loaded yet, so `calculate()` can check it once more for an outer village cut off by the loaded edge (spec rev. 18.5). Over the building limit or on a failed load the finished line stands.
 - **`checkDestination(result, pointXY)`**: Tests whether a tapped point is inside the techum, city, or karpef, and computes distance to nearest edge.
 - **`cornerAimAngleDeg(pinXY, targetXY)`**: Computes point-square rotation in `[-44, 45]` degrees aiming a diagonal corner toward `targetXY`.
 - **`_internals`**: Exposes internal primitives (`bboxOfRing`, `ringDist`, `clusterBuildings`, `mergeCities`, `annotateCityQualification`, `concavityWarnings`, `deriveSquaring`, `minimumWidth`, `intersectPolygonSets`, etc.) for unit tests.

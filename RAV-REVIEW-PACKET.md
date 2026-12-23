@@ -14,6 +14,8 @@ alternatives are in `TECHUM-SPEC.md`; implementation evidence and known gaps are
   depth and 4,000-amah tests now measure to the houses (rev. 17).
 - A lone city's squaring label was corrected under the joint-redraw setting (rev. 18).
 - No profile default changed.
+- Questions 12–19 were added on 2026-12-23 from the review of pull requests #61 and #71. Still no
+  profile default changed.
 
 ## Fast review: decisions requested
 
@@ -34,6 +36,24 @@ current software behavior may remain; it does not certify a particular city's in
 | 9 | Is a wholly enclosed void at least 4,000 × 4,000 amos included? | Include with mandatory warning (Beit Yitzchok / R' Shulem Weiss); strict exclusion is available | Internal starting area and its resulting techum |
 | 10 | Confirm profile consistency: one amah value drives 4, 70⅔, 141⅓, 2,000, 4,000 and 24,000 amos; no mixing shitos. | One selected amah drives all thresholds | All scale and topology calculations |
 | 11 | Any role for a roughly 7% hilly-terrain reduction? | Not implemented; horizontal plan distance is used | Distance model |
+
+### Questions held back from pull request #61 (added 2026-12-23)
+
+Research on these was written up as spec revs. 20 and 22–25 on the branch
+`claude/golden-spec-tests`. It did not come from a posek and it would change defaults, so none of
+it is in the calculator. "Today" is what the live calculator does. Each needs a rav's answer
+before anything changes.
+
+| # | Question | Today | What changes if the answer differs |
+|---|---|---|---|
+| 12 | **Narrow structures.** Must a real 4×4-amah square fit inside the outline (Rosh, Hilchos Mezuzah 16; Magen Avraham 398:6; SA HaRav 398:10), or are 16 square amos in any shape enough (Rambam, Mezuzah 6:2; SA YD 286:13; Kaf HaChaim 398:29)? Which does each profile follow? Is it measured inside the walls (Machatzis HaShekel 398:6)? Do watchmen's huts need 4 amos at all (Sha'arei Teshuvah, in MB 398:33)? | At least 4 amos wide in every direction, outside walls, all profiles | Which sheds and L-, U- or triangle-shaped structures join the chain |
+| 13 | **Static caravans, yurts, fixed tents, lived-in containers.** Fixed on a site, does each join an existing town within 70⅔ amos? Does it count toward the houses that make a town (MA 398:15 and MB 398:49 against the Levush, as Eliyah Rabbah 398:14 reads him)? How long must it stand to be fixed? Does a summer-only one count all year? | A static caravan and a yurt count as full houses; a tent or container is left out unless a reviewer includes it | Holiday parks and camps: whether they extend or form a town |
+| 14 | **Moored houseboats.** Is one that never leaves its berth "a dwelling on a ship", which does not join (Eruvin 55b; SA OC 398:6)? | Counts as a full house | Edges along canals and harbors |
+| 15 | **Overlapping squared cities in the Chazon Ish profile.** Default to the joint redraw, or keep them separate with a warning like the other profiles (Chazon Ish OC 110:16; Shoneh Halachos 398:19; R' Elyashiv, R' Dovid Landau and R' Nissim Karelitz are strict or leave it open)? | Joint redraw | Nearly always a smaller boundary; kilometers around large towns |
+| 16 | **The 12-mil ring.** Measured from the town's own squared edge, beyond the Rema's karpef, or from the houses themselves (Sefer HaChinuch 24; Rambam Shabbos 27:1–2; Minchas Chinuch 24)? | Beyond the karpef; the ring is off by default | 70⅔ amos on an optional line |
+| 17 | **A middle village wider than the gap** between the two outer villages, or reaching over one of them once lowered onto the line. Does it still join them (SA HaRav 398:12)? | It does not fit, so nothing joins (the smaller result) | Whether more towns join around dense regions such as Monsey |
+| 18 | **Villages already joined by the three-villages rule.** Does the joined village count as one village for a further join, or do only the actual villages count? | It counts as one village, so joins can follow one another | How far a chain of nearby towns can reach |
+| 19 | **Beside a town.** Outside a town's squared walls but within 16.96 m (half of 70⅔ amos) of its house, where another town's area also holds the pin: is he in the first town? And in a wide square inside the walls, farther than that from every house? | The area common to both towns, with a review note | A pin at a town's edge |
 
 Suggested first pass: decide 1–4. They affect ordinary results most often. Questions 5–8
 can then be tested on a city where they are concrete rather than in the abstract.

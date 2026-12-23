@@ -1,6 +1,6 @@
 # Techum Shabbos Calculator — Halachos & Spec
 
-> **STATUS: Researched and executable draft (rev. 18.2, 2026-11-25) — sources verified via web research against Sefaria,
+> **STATUS: Researched and executable draft (rev. 18.5, 2026-12-23) — sources verified via web research against Sefaria,
 > Chabad.org (Shulchan Aruch HaRav), Halachipedia, Peninei Halakha, Rambam, and contemporary
 > techum literature. NOT a psak halacha.** The Mishna Berurah (399:7) requires techum
 > measurement by an expert (*mumcheh*) who knows these halachos; this tool is decision-support
@@ -946,6 +946,47 @@ questions listed there. Rev. 18.1 already took its loading and street-pin fixes.
   "available") stay pending in the golden suite, with today's defaults unchanged. Part 7 adds
   "Map classes with no ruling" and "The 12-mil comparison ring".
 - No psak default changed. Golden tests: `tests/spec-golden.test.js` (162 checks, 5 pending).
+
+### Rev. 18.5 — 2026-12-23 (two gaps in map loading; the loading proof of pull request #71 measured and not adopted; no psak default changes)
+
+Numbers 18.3, 18.4 and 19–27 belong to notes on the unmerged branches of pull requests #71 and #61.
+
+- **An outer village cut off by the edge of the loaded map could fail the three-villages rule
+  (§1.4), in every profile.** An outer village within 2000 amos of the middle one can lie past the
+  home town's own techum, where the loading rule of rev. 18.1 stopped. Loaded only in part, it
+  failed the test, and the town came out too small with nothing said. Now, once a line is finished,
+  the loader looks once more, 2000 amos past the drawn techum (`partnerReach` in `js/geometry.js`,
+  used by `calculate` in `js/main.js`), and calculates again with what it finds. If that wider area
+  holds more buildings than the building-count limit, or fails to load, the finished line stands
+  and is not marked incomplete; a failed load is reported in the status line. Found at:
+  - Beit Shemesh (two pins): 3,959 houses before, 5,432 now. Its southern part, over 1,100 houses,
+    was cut by the loaded edge. The line moves 2,716 m farther south, and less on the other sides.
+  - Ofakim: 6,438 houses before, 7,803 now. A village of 998 houses to its north was cut by the
+    loaded edge. The line moves 2,989 m farther north, and less on the other sides.
+- **A neighbour cut off by the same edge could hide an overlap (§1.5 step 6), only under a rule
+  that joins overlapping squared areas** (the Chazon Ish profile's joint redraw, or joining without
+  a redraw). A town only partly loaded gets too small a square. `dataFrontier` now also loads in
+  full every town that reaches into the drawn techum. Found at Beitar Illit (7,609 houses before;
+  past 33,000 and still growing) and Elad (1,472 before; past 25,000 and still growing), both in
+  the Chazon Ish profile: finished-looking lines that are now marked incomplete at the
+  building-count limit. Whether that profile should join at all is still open
+  (`RAV-REVIEW-PACKET.md`, question 15).
+- **Measured** over 60 pins in the Mishna Berura profile: 49 lines were finished before; 46 are
+  unchanged, the other 3 are the pins above, none became incomplete, and all 49 stay the same with
+  5 km of map loaded from the start. Map requests for those 49 went from 153 to 216.
+- **Pull request #71 (load until the answer is proven) was measured and not adopted.** Over 39
+  pins in the Mishna Berura profile, the 22 lines finished by both are the same, but it loads about
+  6 times the buildings, and 8 lines that are finished and right today (among them Monsey, Lakewood,
+  Netivot and Borehamwood) became incomplete or were not drawn.
+- **What stays open.** The loading rule is still not a proof, and made-up maps can defeat it.
+  Whether a village made by three-villages joins counts as one village for a further join, which
+  the Beit Shemesh result relies on, is question 18 of the packet.
+- **Pull request #61.** Its parts that change no default were already released (revs. 18.1 and
+  18.2). Its revs. 20 and 22–25 would change defaults and wait for a rav: questions 12–16 of the
+  packet.
+- A calculation no longer stops while its browser tab is hidden (`nextPaint` in `js/main.js`).
+- No psak default changed. Engine 1.5.7. Tests: `tests/geometry.test.js` and `tests/app.test.js`
+  (spec rev. 18.5 cases).
 
 ## Part 3 — Product spec
 

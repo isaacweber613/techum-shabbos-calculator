@@ -148,7 +148,7 @@ const run = (buildings, settings, pin) => G.runPipeline(buildings, { ...S, ...(s
   }
   // The researched answers to these two (spec rev. 20 on pull request #61) wait for a rav.
   pend('1.3-q1', 74, 'building=houseboat is classified as a dwelling, but the spec says "a dwelling on a ship" does not count while "a house built in the water" does. Which is a moored houseboat?');
-  pend('1.3-q2', 1115, 'building=static_caravan and building=cabin are classified as dwellings, but open question 5 lists trailers/mobile homes and seasonal cottages as needing a posek. Should they go to review?');
+  pend('1.3-q2', 1156, 'building=static_caravan and building=cabin are classified as dwellings, but open question 5 lists trailers/mobile homes and seasonal cottages as needing a posek. Should they go to review?');
 }
 
 // =================================================================================

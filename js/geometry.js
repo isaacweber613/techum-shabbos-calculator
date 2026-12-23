@@ -3090,6 +3090,8 @@
   //      an earlier round could join it to the settlement first and the later join could fail,
   //      so a partly loaded neighbour can make the town too large;
   //   3. the houses joined to the pin's building, while too few are loaded to make a city.
+  //   4. under a rule that joins overlapping squared areas, in full, every town that reaches into
+  //      the drawn techum (1b below).
   // This is not a proof that nothing outside can change the result. A middle village that runs
   // out of the loaded area can reach an outer village farther out, and that join is then missed,
   // so the town comes out smaller (spec rev. 18.1, open). Loading every possible partner whole,
@@ -3147,6 +3149,17 @@
       for (const key of cluster.componentKeys || [cluster.key]) townKeys.add(key);
     }
     for (const ring of result.techumRegions || []) need(boxOf(ring));
+    // 1b. Under a rule that joins overlapping squared areas, every town that reaches into the drawn
+    //     techum, in full: cut off by the edge of the loaded area, its squared area comes out too
+    //     small and can miss an overlap that joins it to the home town (spec §1.5 step 6, rev. 18.5).
+    if (result.overlapPolicy && result.overlapPolicy !== 'no-join') {
+      const reach = (result.techumRegions || []).map((ring) => boxOf(ring));
+      result.clusters.forEach((cluster, index) => {
+        if (!cluster.qualifiesAsCity || towns.has(index)) return;
+        const box = boxOf(cluster.corners);
+        if (reach.some((area) => bboxGap(area, box) <= 0)) need(box);
+      });
+    }
     // 2. Towns within 2000 amos of a settlement joined to one of those towns by three villages
     //    in a later round.
     const partnerKeys = new Set();
@@ -3165,6 +3178,26 @@
       }
     }
     return want;
+  }
+
+  // One look past a finished line (spec rev. 18.5). A village within 2000 amos of the home town can
+  // join it by the three-villages rule (§1.4), but `dataFrontier` holds only the part of it inside
+  // the home town's techum. Cut off by the edge of the loaded area it can fail that test, and the
+  // town comes out too small. Returns the drawn techum with 2000 amos more on every side, or null
+  // when that is loaded or there is no single home town. This is a check, not a requirement: the
+  // caller keeps the finished result when the wider area cannot be loaded.
+  function partnerReach(result, proj, loaded) {
+    if (!result || result.mode !== 'city' || !(result.homeCluster >= 0)) return null;
+    let box = null;
+    for (const ring of result.techumRegions || []) box = box ? bboxUnion(box, bboxOfRing(ring)) : bboxOfRing(ring);
+    if (!box) return null;
+    box = expandRect(box, result.thresholds.techumM);
+    const corners = [[box.minX, box.minY], [box.maxX, box.minY], [box.maxX, box.maxY], [box.minX, box.maxY]]
+      .map(([x, y]) => proj.toLatLon(x, y));
+    const want = { south: Math.min(...corners.map((p) => p.lat)), north: Math.max(...corners.map((p) => p.lat)),
+      west: Math.min(...corners.map((p) => p.lon)), east: Math.max(...corners.map((p) => p.lon)) };
+    return want.south >= loaded.south && want.north <= loaded.north &&
+      want.west >= loaded.west && want.east <= loaded.east ? null : want;
   }
 
   // Checks whether a local-meter destination lies inside the draft techum and its distance
@@ -3203,7 +3236,7 @@
   }
 
   return {
-    AMOS, makeProjection, runPipeline, bufferRing, belowMinDwellingSize, dataFrontier, unionOutline,
+    AMOS, makeProjection, runPipeline, bufferRing, belowMinDwellingSize, dataFrontier, partnerReach, unionOutline,
     checkDestination, cornerAimAngleDeg,
     // exported for tests
     _internals: {

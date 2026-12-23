@@ -1,13 +1,13 @@
 # Current Status, In-Flight Work & Step-by-Step Plan
 
-*Verified as of **2026-12-08** against `master` commit `dcbe94b`, GitHub PRs/issues for `isaacweber613/techum-shabbos-calculator`, `TECHUM-SPEC.md` (rev. 18.2), `HALACHA-AUDIT.md` (rev. 18), `RAV-REVIEW-PACKET.md`, and `TODO.md`.*
+*Verified as of **2026-12-08** against `master` commit `dcbe94b`; pull requests, versions and items marked 2026-12-23 were rechecked that day (`TECHUM-SPEC.md` rev. 18.5).*
 
 ---
 
 ## 1. Verified Current State (Live & Working)
 
 - **Latest commit on `master`:** `dcbe94b` (`Perf: 86.6x faster halachic geometry engine with exact master parity (#80)`).
-- **Versions:** Package `1.5.6` · Engine `1.5.6 (2026-11-25)` · Spec `rev. 18.2`.
+- **Versions (2026-12-23):** Package `1.5.7` · Engine `1.5.7 (2026-12-23)` · Spec `rev. 18.5`.
 - **Production:** Live at `https://tchumshabbos.com` (Cloudflare Worker `techum-shabbos-calculator`, D1 migrations `0001`–`0009` applied, R2 bucket `techum-buildings`, Cloudflare Access active on `/analytics*` and `/api/analytics*`).
 - **What is shipped and verified:**
   - Full end-to-end worldwide pipeline: Photon autocomplete + Nominatim geocode/reverse + coordinate parsing -> Overture Maps PMTiles via L1 IndexedDB & L2 R2 `0.02°` tile cache -> deterministic off-thread Web Worker engine (`js/geometry.js`) -> Leaflet map + answer card.
@@ -24,24 +24,24 @@
 ### Open GitHub Issues
 - **None** (0 open issues as of 2026-12-08).
 
-### Open Pull Requests (3)
+### Pull requests finished 2026-12-23
 
-| PR | Branch | Status / Assessment |
+| PR | Branch | Outcome |
 |---|---|---|
-| **#60** | `fix/corrections-redirect-loop` | **P1 live bug fix (ready to ship).** Fixes infinite `307` redirect loop on `https://tchumshabbos.com/corrections` caused by `worker/index.ts` rewriting `/corrections` to `/corrections.html` under `html_handling: "auto-trailing-slash"`. Change is minimal (fetch extensionless `/corrections`) with regression test in `tests/corrections.test.ts`. |
-| **#71** | `claude/exact-loading-stop-rule` | **Active engineering PR (needs rebase onto `master` + review).** Currently targets stale branch `claude/spec-golden-conformance` (already merged via `#73`/`#75`). Implements exact loading proof (loads every chain of towns within 2,000 amos whole), 6×6 window packing, 30 req/min client pacing + `Retry-After: 60` wait, and dashed "not proven" fallback when the 40k cap stops proof on dense metros (Monsey, Lakewood). |
-| **#61** | `claude/golden-spec-tests` | **Held research branch (do NOT merge wholesale).** Originally spanned spec revs. 19–27. All non-default-changing parts were already extracted and shipped to `master` via `#66` (rev. 18.1) and `#73`/`#75` (rev. 18.2). Remaining parts (revs. 20 and 22–25) alter halachic defaults based on non-posek research and must stay off `master` until a rav reviews and approves them. |
+| **#60** | `fix/corrections-redirect-loop` | Merged and live. `/corrections` opens and lists pending corrections after the Access sign-in. |
+| **#71** | `claude/exact-loading-stop-rule` | Measured and not adopted (spec rev. 18.5): it changed no finished line, loaded about 6 times the map data, and marked right answers in dense towns incomplete. Kept in smaller form: one look 2000 amos past a finished line, loading cut-off neighbours whole under the joining overlap rules, and calculating while the tab is hidden. Branch kept. |
+| **#61** | `claude/golden-spec-tests` | Closed. Every part that changes no default was already live (`#66`, `#73`/`#75`). Revs. 20 and 22–25 change defaults and stay on the branch; the questions for a rav are 12–19 in `RAV-REVIEW-PACKET.md`. Do not merge the branch wholesale. |
 
 ### Stale Branches
-- Many already-merged `claude/*`, `neon/*`, `revert-73-monsey-count`, and local scratch branches remain on `origin`. Prune merged remote branches during routine repo hygiene (do **not** delete `fix/corrections-redirect-loop`, `claude/exact-loading-stop-rule`, or `claude/golden-spec-tests` while their PRs are open).
+- Many already-merged `claude/*`, `neon/*`, `revert-73-monsey-count`, and local scratch branches remain on `origin`. Prune merged remote branches during routine repo hygiene (keep `claude/exact-loading-stop-rule` and `claude/golden-spec-tests`: they hold work that is not on `master`).
 
 ---
 
 ## 3. Confirmed Bugs, Design Gaps & Technical Debt
 
 ### Software Defects & Engineering Debt
-1. **`/corrections` 307 redirect loop (Live P1):** `worker/index.ts` lines 525–529 rewrite `/corrections` to `/corrections.html`, looping forever under Cloudflare Static Assets `auto-trailing-slash`. Fixed by PR `#60`.
-2. **Incomplete loading proof on multi-hop three-villages chains:** Current `dataFrontier` (rev. 18.1) can miss a distant outer village bridged by a long middle village that crosses the loaded bbox edge. Addressed by PR `#71`.
+1. **`/corrections` 307 redirect loop:** fixed by PR `#60`, live 2026-12-23.
+2. **The loading rule is not a proof:** `dataFrontier` (revs. 18.1 and 18.5) can miss a distant outer village bridged by a long middle village that crosses the loaded edge. Two real towns had that problem in the default profile, Beit Shemesh and Ofakim; the look 2000 amos past a finished line (`partnerReach`, rev. 18.5) fixed both, and none of the other 46 finished pins checked is affected. PR `#71`'s full proof was too slow and marked right answers incomplete (rev. 18.5).
 3. **Partial multi-group forced refresh (`force=1`):** In `js/data.js` (`fetchBuildingsFromServer`), `force` is dropped after the first `X-Building-Fill-Remaining` retry, so a multi-group cold refresh updates only the first group and caches a mixed old/new tile set. Needs refresh-generation tracking across client + Worker.
 4. **Analytics drops history older than 365 days:** `worker/index.ts` reads only `events` (which the daily cron deletes after `RAW_RETENTION_DAYS = 365`), while permanent `daily_totals` rollups are written on every event but never queried. Needs a design choice to blend `daily_totals` for historical ranges.
 5. **Bow-endpoint reviews are stored in pin-centered coordinates (`TECHUM-SPEC.md` rev. 17):** Moving the pin drops saved bow endpoints (falling back safely to provisional no-fill). Fix by storing endpoints in WGS84 lat/lon and reprojecting on run.
@@ -67,11 +67,8 @@
 ## 4. Prioritized Step-by-Step Continuation Plan
 
 ### Phase 1 — Immediate Fixes (P0 / P1)
-1. **Ship PR `#60` (`/corrections` redirect loop):** Rebase/verify `fix/corrections-redirect-loop` on current `master`, run `npm test && npm run typecheck && npm run cf:dry-run`, merge, deploy via `npm run cf:deploy`, and verify `https://tchumshabbos.com/corrections` returns `200` (when authenticated via Access) instead of looping.
-2. **Rebase, review, and decide on PR `#71` (exact loading proof):**
-   - Retarget `#71` base from `claude/spec-golden-conformance` to `master` and resolve conflicts with recent UI PRs (`#76`–`#79`).
-   - Benchmark first-load and repeat times on Woodbourne, Monsey, Lakewood, New Square, and rural pins.
-   - Verify the dashed "not proven" UX, 6×6 request packing, and 30 req/min pacing before merging and deploying.
+1. **PR `#60`:** done 2026-12-23.
+2. **PR `#71`:** decided 2026-12-23, see section 2.
 
 ### Phase 2 — High-Value Engineering Improvements
 3. **Persist bow-endpoint reviews in WGS84 lat/lon** so moving the pin preserves reviewer-confirmed bow endpoints (add golden/app tests verifying pin movement retains applied bow geometry).
@@ -81,7 +78,7 @@
 7. **Prune merged remote branches** (`claude/*`, `neon/*`, `revert-73-monsey-count`) after confirming nothing unique remains unmerged.
 
 ### Phase 3 — Halachic Review & Benchmarks (Requires Rav / *Mumcheh* Input)
-8. **Conduct rav review using `RAV-REVIEW-PACKET.md`:** Record written sign-off for priorities 1–4 first, then 5–11 and the 5 pending items in `tests/spec-golden.test.js`. For any approved change, append a dated rev note to `TECHUM-SPEC.md`, update `js/settings.js`/`js/data.js`/`js/geometry.js`, convert the corresponding `pend(...)` into `check(...)`, and decide what (if anything) to cherry-pick from PR `#61` before closing `#61`.
+8. **Conduct rav review using `RAV-REVIEW-PACKET.md`:** Record written sign-off for priorities 1–4 first, then 5–19 and the 5 pending items in `tests/spec-golden.test.js`. For any approved change, append a dated rev note to `TECHUM-SPEC.md`, update `js/settings.js`/`js/data.js`/`js/geometry.js`, convert the corresponding `pend(...)` into `check(...)`, and decide what (if anything) to cherry-pick from PR `#61` before closing `#61`.
 9. **Complete Woodbourne method-parity & Belz/Hunter benchmarks:** Georeference `benchmarks/woodbourne-vaad-2023.json`, document the Va'ad construction once verified with the survey record, and add Belz/Woodridge & Hunter cross-checks.
 10. **Enable `REGISTRY_WRITES` once a rav review workflow is ready:** Publish initial rav-signed city snapshots via `POST /api/registry` and verify "Reviewed city library" replay in the settings drawer.
 

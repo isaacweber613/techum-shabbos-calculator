@@ -86,7 +86,7 @@ sequenceDiagram
     Worker-->>Main: Coordinates & display label
     Main->>Main: Place pin & start auto-expanding calculate()
 
-    loop While dataFrontier() needs wider area and buildings < maxBuildings
+    loop While dataFrontier() needs wider area, then one partnerReach() look past the line, and buildings < maxBuildings
         Main->>Data: fetchBuildingsCached(bbox) (split into <= 0.1 deg blocks)
         Data->>Data: Check L1 IndexedDB (CACHE_VERSION|bbox)
         alt L1 Cache Miss
@@ -105,7 +105,7 @@ sequenceDiagram
         Main->>Main: Classify buildings (D.classify) + project to local true-north meters
         Main->>Geo: postMessage({ buildings, settings, pin })
         Geo-->>Main: runPipeline() result + timings
-        Main->>Main: Check G.dataFrontier(result, proj, loadedBBox, pin)
+        Main->>Main: Check G.dataFrontier(result, proj, loadedBBox, pin), then G.partnerReach(result, proj, loadedBBox)
     end
 
     Main->>User: Render Leaflet layers (unionOutline) + Answer Card + Warnings
